@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { POST as approveRoute } from "@/app/api/requests/[id]/approve-build/route";
 import { PATCH as agentsRoute } from "@/app/api/integrations/agents/route";
-import { POST as createRoute } from "@/app/api/v1/requests/route";
+import { POST as heartbeatRoute } from "@/app/api/v1/agents/[id]/heartbeat/route";
+import { GET as listRoute, POST as createRoute } from "@/app/api/v1/requests/route";
 import { GET as getRoute } from "@/app/api/v1/requests/[id]/route";
 import { POST as buildStatusRoute } from "@/app/api/v1/requests/[id]/build-status/route";
 import { getAgentConnection, updateAgentConnection } from "@/lib/server/agents";
@@ -9,7 +10,7 @@ import { queueRequest } from "@/lib/server/automation";
 import { approveBuild, recordBuildStatus } from "@/lib/server/build";
 import { sql } from "@/lib/server/db";
 import { getActivity, getRequest } from "@/lib/server/requests";
-import { getSettings } from "@/lib/server/settings";
+import { getSettings, updateSettings } from "@/lib/server/settings";
 import { verifySignature } from "@/lib/server/webhooks/signing";
 import { agentRequest, params, resetDatabase, startReceiver, uiRequest, USER } from "./support/helpers";
 
@@ -249,5 +250,52 @@ describe("requests filed by the portal feedback agent", () => {
     delete withoutSource.source;
     const missing = await createRoute(agentRequest("/api/v1/requests", apiKey, { body: withoutSource }));
     expect(missing.status).toBe(422);
+  });
+});
+
+describe("agents that check in instead of receiving pushes", () => {
+  let apiKey = "";
+  beforeEach(async () => {
+    apiKey = (await getSettings()).storedApiKey!;
+  });
+
+  const checkIn = (id: string, key: string | null = apiKey) =>
+    heartbeatRoute(agentRequest(`/api/v1/agents/${id}/heartbeat`, key, { body: {} }), params(id));
+
+  it("require the Agent API key and a known agent", async () => {
+    expect((await checkIn("intake", null)).status).toBe(401);
+    expect((await checkIn("nope")).status).toBe(404);
+  });
+
+  it("leave queued requests to a checked-in intake agent instead of the webhook", async () => {
+    const webhook = await startReceiver([202]);
+    await updateSettings({ destination: "external", url: webhook.url }, "test");
+    expect((await checkIn("intake")).status).toBe(200);
+    expect((await getAgentConnection("intake")).polling).toBe(true);
+
+    const outcome = await queueRequest("CPI-1006", USER, BASE);
+    expect(outcome).toMatchObject({ destination: "agent_polling", deliveryId: null, webhookEnabled: true });
+    expect(webhook.received).toHaveLength(0);
+    await webhook.close();
+    const activity = await getActivity("CPI-1006");
+    expect(activity.some((e) => e.eventType === "automation.awaiting_agent")).toBe(true);
+  });
+
+  it("stop counting an agent as active once its check-ins stop", async () => {
+    await checkIn("intake");
+    await sql("update agent_connections set last_seen_at = now() - interval '10 minutes' where id = 'intake'");
+    expect((await getAgentConnection("intake")).polling).toBe(false);
+  });
+
+  it("accept build approvals for a checked-in build agent, which finds them by build status", async () => {
+    await giveIssue("CPI-1006");
+    await checkIn("build");
+    const outcome = await approveBuild("CPI-1006", PM, BASE);
+    expect(outcome).toMatchObject({ deliveryId: null, polling: true });
+    expect((await getRequest("CPI-1006"))?.build.status).toBe("approved");
+
+    const res = await listRoute(agentRequest("/api/v1/requests?buildStatus=approved", apiKey));
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.map((r: { id: string }) => r.id)).toEqual(["CPI-1006"]);
   });
 });

@@ -9,7 +9,7 @@ import {
 } from "@/lib/domain";
 import type { z } from "zod";
 import type { buildStatusSchema } from "@/lib/validation";
-import { getAgentConnection } from "./agents";
+import { getAgentConnection, isAgentActive } from "./agents";
 import { config } from "./config";
 import { withTransaction, type Queryable } from "./db";
 import { ApiError, conflict, notFound } from "./http";
@@ -87,8 +87,11 @@ export async function approveBuild(requestId: string, actor: BuildApprover, opti
       throw conflict("already_released", "This request was already released. Submit a new request for further changes.");
     }
     const build = await getAgentConnection("build", tx);
-    if (!build.enabled) {
-      throw conflict("build_agent_not_connected", "Connect the build agent under Integrations before approving builds.");
+    if (!isAgentActive(build)) {
+      throw conflict(
+        "build_agent_not_connected",
+        "The build agent is not running. Deploy it, or connect it under Integrations, before approving builds.",
+      );
     }
 
     await tx.query(
@@ -103,6 +106,10 @@ export async function approveBuild(requestId: string, actor: BuildApprover, opti
       issue: row.external_issue_key,
       issueUrl: row.external_issue_url,
     });
+    if (!build.enabled) {
+      await recordActivity(tx, row.id, BUILD_AGENT_ACTOR, "build.awaiting_agent", "Waiting for the build agent, which checks for approvals every minute");
+      return { deliveryId: null as string | null };
+    }
 
     const request = await getRequest(row.id, tx);
     const eventId = newEventId();
@@ -121,10 +128,10 @@ export async function approveBuild(requestId: string, actor: BuildApprover, opti
       settings: await getSettings(tx),
       agent: build,
     });
-    return { deliveryId: id };
+    return { deliveryId: id as string | null };
   });
-  const delivery = await deliverNow(deliveryId).catch(() => null);
-  return { deliveryId, delivery };
+  const delivery = deliveryId ? await deliverNow(deliveryId).catch(() => null) : null;
+  return { deliveryId, delivery, polling: deliveryId === null };
 }
 
 export type BuildStatusInput = z.infer<typeof buildStatusSchema>;

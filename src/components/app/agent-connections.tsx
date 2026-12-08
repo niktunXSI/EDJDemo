@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { AGENT_LABELS } from "@/lib/domain";
 import { apiFetch, errorMessage } from "@/lib/api-client";
+import { formatDateTime } from "@/lib/format";
 import type { PublicAgentConnection } from "@/lib/server/agents";
 
 const PURPOSE: Record<PublicAgentConnection["id"], string> = {
@@ -58,6 +59,10 @@ function AgentRow({ agent, canAdmin }: { agent: PublicAgentConnection; canAdmin:
                 <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#1f5c3b]">
                   <CheckCircle2 className="size-3.5" /> Connected
                 </span>
+              ) : agent.polling ? (
+                <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#1f5c3b]">
+                  <CheckCircle2 className="size-3.5" /> Active
+                </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-[12px] font-medium text-muted-foreground">
                   <CircleSlash className="size-3.5" /> Not connected
@@ -65,6 +70,12 @@ function AgentRow({ agent, canAdmin }: { agent: PublicAgentConnection; canAdmin:
               )}
             </p>
             <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted-foreground">{PURPOSE[agent.id]}</p>
+            {agent.lastSeenAt && (
+              <p className="mt-1 text-[11.5px] text-muted-foreground">
+                {agent.polling ? "Checks in every minute" : "Not checking in"} · last seen {formatDateTime(agent.lastSeenAt)}
+                {agent.polling && !agent.enabled ? ". No URL or token is needed." : ""}
+              </p>
+            )}
             {agent.displayUrl && (
               <p className="mt-1 break-all font-mono text-[11.5px] text-foreground/80">
                 {agent.displayUrl} · token {agent.maskedToken ?? "not set"}

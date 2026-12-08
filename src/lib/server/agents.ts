@@ -9,6 +9,8 @@ import { validateWebhookUrl } from "./settings";
 export const AGENT_EVENTS_PATH = "/v1/channels/cpi/events";
 /** Header the Agent SDK hosting platform checks before a custom route runs. */
 export const AGENT_TOKEN_HEADER = "x-agent-alias-token";
+/** An agent that checked in this recently picks up work by itself (it checks in every minute). */
+export const AGENT_POLLING_WINDOW_MS = 5 * 60 * 1000;
 /** Requests with the same value run in one hosted session, in arrival order. */
 export const AGENT_SESSION_KEY_HEADER = "x-bdk-session-key";
 
@@ -24,18 +26,25 @@ interface ConnectionRow {
   token: string | null;
   updated_at: Date;
   updated_by: string | null;
+  last_seen_at: Date | null;
 }
 
 export interface AgentConnection {
   id: AgentId;
-  /** True when the connection has a URL and token and is switched on. */
+  /** True when the connection has a URL and token and is switched on, so events are pushed to the agent. */
   enabled: boolean;
+  /** True when the agent checked in recently and fetches its own work. */
+  polling: boolean;
   url: string;
   token: string;
   source: "environment" | "database";
+  lastSeenAt: string | null;
   updatedAt: string | null;
   updatedBy: string | null;
 }
+
+/** The agent receives work one way or the other. */
+export const isAgentActive = (c: Pick<AgentConnection, "enabled" | "polling">) => c.enabled || c.polling;
 
 export interface PublicAgentConnection {
   id: AgentId;
@@ -46,6 +55,8 @@ export interface PublicAgentConnection {
   maskedToken: string | null;
   source: "environment" | "database";
   envNames: { url: string; token: string };
+  polling: boolean;
+  lastSeenAt: string | null;
   updatedAt: string | null;
   updatedBy: string | null;
 }
@@ -59,11 +70,17 @@ function fromEnv(id: AgentId) {
 export async function getAgentConnection(id: AgentId, q: Queryable = { query: sql }): Promise<AgentConnection> {
   const env = fromEnv(id);
   const [row] = await q.query<ConnectionRow>("select * from agent_connections where id = $1", [id]);
+  const lastSeen = row?.last_seen_at ? new Date(row.last_seen_at) : null;
+  const seen = {
+    polling: lastSeen !== null && Date.now() - lastSeen.getTime() < AGENT_POLLING_WINDOW_MS,
+    lastSeenAt: lastSeen?.toISOString() ?? null,
+  };
   if (env) {
     registerSecret(env.token);
     return {
       id,
       enabled: true,
+      ...seen,
       url: env.url,
       token: env.token,
       source: "environment",
@@ -77,6 +94,7 @@ export async function getAgentConnection(id: AgentId, q: Queryable = { query: sq
   return {
     id,
     enabled: Boolean(row?.enabled && url && token),
+    ...seen,
     url,
     token,
     source: "database",
@@ -99,6 +117,8 @@ export function toPublicConnection(c: AgentConnection): PublicAgentConnection {
     maskedToken: maskSecret(c.token),
     source: c.source,
     envNames: ENV[c.id],
+    polling: c.polling,
+    lastSeenAt: c.lastSeenAt,
     updatedAt: c.updatedAt,
     updatedBy: c.updatedBy,
   };
@@ -139,5 +159,11 @@ export async function updateAgentConnection(id: AgentId, patch: AgentConnectionP
      where id = $1`,
     [id, patch.enabled ?? null, patch.url !== undefined, nextUrl, patch.token !== undefined, nextToken, actor],
   );
+  return getAgentConnection(id);
+}
+
+/** An agent checks in on its schedule. Recent check-ins make Client Product Insights leave the work to it. */
+export async function recordHeartbeat(id: AgentId) {
+  await sql("update agent_connections set last_seen_at = now() where id = $1", [id]);
   return getAgentConnection(id);
 }

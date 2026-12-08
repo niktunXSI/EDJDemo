@@ -96,9 +96,10 @@ export interface QueueOutcome {
   created: boolean;
   deliveryId: string | null;
   delivery: Awaited<ReturnType<typeof deliverNow>> | null;
-  /** True when the queued event is sent somewhere: the intake agent or the webhook. */
+  /** True when something will process the request: the intake agent (pushed or polling) or the webhook. */
   webhookEnabled: boolean;
-  destination: "agent" | "mock" | "external" | null;
+  /** `agent_polling`: nothing is sent; the intake agent picks the request up on its next check-in. */
+  destination: "agent" | "agent_polling" | "mock" | "external" | null;
 }
 
 /**
@@ -178,12 +179,16 @@ export async function queueRequest(
         eventId,
         correlationId,
         revision,
-        webhook: intake.enabled ? "intake agent" : settings.enabled ? settings.destination : "disabled",
+        webhook: intake.enabled ? "intake agent" : intake.polling ? "intake agent (polling)" : settings.enabled ? settings.destination : "disabled",
       },
     );
+    if (!intake.enabled && intake.polling) {
+      await recordActivity(tx, id, { type: "system", id: null, name: "Intake agent" }, "automation.awaiting_agent",
+        "Waiting for the intake agent, which checks for queued requests every minute", { jobId });
+    }
 
     let deliveryId: string | null = null;
-    if (intake.enabled || settings.enabled) {
+    if (intake.enabled || (settings.enabled && !intake.polling)) {
       const request = await getRequest(id, tx);
       const payload = buildQueuedEvent({
         request: request!,
@@ -214,8 +219,8 @@ export async function queueRequest(
     created: result.created,
     deliveryId: result.deliveryId,
     delivery,
-    webhookEnabled: intake.enabled || settings.enabled,
-    destination: intake.enabled ? "agent" : settings.enabled ? settings.destination : null,
+    webhookEnabled: intake.enabled || intake.polling || settings.enabled,
+    destination: intake.enabled ? "agent" : intake.polling ? "agent_polling" : settings.enabled ? settings.destination : null,
   };
 }
 

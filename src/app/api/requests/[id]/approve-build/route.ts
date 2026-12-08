@@ -17,7 +17,7 @@ export const POST = route(async (request: Request, { params }: { params: Promise
             statusCode: outcome.delivery.statusCode,
             error: outcome.delivery.error,
           }
-        : { status: "pending" },
+        : { status: outcome.polling ? "polling" : "pending" },
     },
     201,
   );

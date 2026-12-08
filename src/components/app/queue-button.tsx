@@ -23,7 +23,7 @@ export function QueueButton({
 }: {
   requestId: string;
   mode: "queue" | "requeue" | "active";
-  destination: "mock" | "external" | "agent";
+  destination: "mock" | "external" | "agent" | "agent_polling";
   size?: "default" | "sm";
   className?: string;
 }) {
@@ -37,6 +37,10 @@ export function QueueButton({
       if (!result.created) {
         toast.info("Already queued", {
           description: `Revision ${result.job.revision} is already queued (event ${result.job.eventId.slice(0, 16)}…). No duplicate event was created.`,
+        });
+      } else if (destination === "agent_polling") {
+        toast.success(`Queued revision ${result.job.revision} for automation`, {
+          description: "The intake agent picks it up within a minute and files the GitHub issue.",
         });
       } else if (!result.webhookEnabled || !result.delivery) {
         toast.success(`Queued revision ${result.job.revision} for automation`, {

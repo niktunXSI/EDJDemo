@@ -189,6 +189,7 @@ function buildWhere(filters: ListQuery) {
   if (filters.productArea?.length) add((p) => `r.product_area = any(${p}::text[])`, filters.productArea);
   if (filters.requestType?.length) add((p) => `r.request_type = any(${p}::text[])`, filters.requestType);
   if (filters.automationStatus?.length) add((p) => `r.automation_status = any(${p}::text[])`, filters.automationStatus);
+  if (filters.buildStatus?.length) add((p) => `r.build_status = any(${p}::text[])`, filters.buildStatus);
   if (filters.clientId) add((p) => `r.client_id = ${p}`, filters.clientId);
   if (filters.advisorId) add((p) => `r.advisor_id = ${p}`, filters.advisorId);
   if (filters.updatedSince) add((p) => `r.updated_at >= ${p}::timestamptz`, filters.updatedSince);

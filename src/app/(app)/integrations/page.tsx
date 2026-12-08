@@ -156,18 +156,18 @@ async function ConnectionTab({ url }: { url: string }) {
   const [settings, session, agents] = await Promise.all([getSettings(), getDemoSession(), listAgentConnections()]);
   const p = toPublicSettings(settings);
   const canAdmin = session.viewer?.isAdmin ?? false;
-  const intakeConnected = agents.some((a) => a.id === "intake" && a.enabled);
+  const intakeConnected = agents.some((a) => a.id === "intake" && (a.enabled || a.polling));
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
       <div className="flex min-w-0 flex-col gap-6">
         <Panel
           title="Cursor agents"
-          description="Hosted Agent SDK deployments this app calls directly. Events use the same outbox, retries, signatures, and delivery log as the webhook."
+          description="Hosted Agent SDK deployments. Deployed agents check in every minute and pick up their work; connecting a URL and token also pushes events to them through the outbox."
         >
           <AgentConnections agents={agents.map(toPublicConnection)} canAdmin={canAdmin} />
           {intakeConnected && (
             <p className="mt-4 rounded-md border border-[#c2d9cb] bg-[#eef5f0] px-3 py-2 text-[12px] leading-relaxed text-[#1d4a37]">
-              The intake agent is connected, so queued requests go to it instead of the outbound webhook below.
+              The intake agent is active, so queued requests go to it instead of the outbound webhook below.
             </p>
           )}
         </Panel>

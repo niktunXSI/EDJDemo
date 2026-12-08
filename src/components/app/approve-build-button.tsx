@@ -43,7 +43,11 @@ export function ApproveBuildButton({
     setBusy(true);
     try {
       const result = await apiFetch<ApproveResponse>(`/api/requests/${requestId}/approve-build`, { method: "POST", body: {} });
-      if (result.delivery.status === "delivered") {
+      if (result.delivery.status === "polling") {
+        toast.success(`${requestId} approved for build`, {
+          description: "The build agent picks it up within a minute and starts a Cursor Cloud Agent.",
+        });
+      } else if (result.delivery.status === "delivered") {
         toast.success(`${requestId} approved for build`, {
           description: "The build agent received the approval and is starting a Cursor Cloud Agent.",
         });

@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   AGENT_IDS,
   AUTOMATION_STATUSES,
+  BUILD_STATUSES,
   CHANNELS,
   PRIORITIES,
   PRODUCT_AREAS,
@@ -206,6 +207,7 @@ export const listQuerySchema = z.object({
   productArea: z.array(z.enum(PRODUCT_AREAS)).optional(),
   requestType: z.array(z.enum(REQUEST_TYPES)).optional(),
   automationStatus: z.array(z.enum(AUTOMATION_STATUSES)).optional(),
+  buildStatus: z.array(z.enum(BUILD_STATUSES)).optional(),
   clientId: z.string().trim().optional(),
   advisorId: z.string().trim().optional(),
   updatedSince: z.string().datetime({ offset: true }).optional(),
@@ -262,6 +264,7 @@ export function parseListQuery(params: URLSearchParams): ListQuery {
     productArea: multi("productArea"),
     requestType: multi("requestType") ?? multi("type"),
     automationStatus: multi("automationStatus"),
+    buildStatus: multi("buildStatus"),
     clientId: params.get("clientId") || undefined,
     advisorId: params.get("advisorId") || undefined,
     updatedSince: params.get("updatedSince") || undefined,

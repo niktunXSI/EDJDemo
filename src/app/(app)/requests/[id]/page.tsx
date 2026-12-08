@@ -21,7 +21,7 @@ import { FieldRow, PageHeader, Panel } from "@/components/app/page-header";
 import { QueueButton } from "@/components/app/queue-button";
 import { RequestControls } from "@/components/app/request-controls";
 import { canApproveBuild, CHANNEL_LABELS, PRODUCT_AREA_LABELS, TYPE_LABELS, type BuildStatus } from "@/lib/domain";
-import { getAgentConnection } from "@/lib/server/agents";
+import { getAgentConnection, isAgentActive } from "@/lib/server/agents";
 import { formatDate, formatDateTime, formatRelative, tenureLabel } from "@/lib/format";
 import { listJobs } from "@/lib/server/automation";
 import { formOptions } from "@/lib/server/directory";
@@ -69,15 +69,15 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
     getAgentConnection("intake"),
     getAgentConnection("build"),
   ]);
-  const queueDestination = intake.enabled ? "agent" : settings.destination;
+  const queueDestination = intake.enabled ? "agent" : intake.polling ? "agent_polling" : settings.destination;
   const hasIssue = Boolean(request.externalIssue && !request.externalIssue.isSample && request.externalIssue.system === "github");
   const activeBuild = (["approved", "building", "in_review", "merged"] as BuildStatus[]).includes(request.build.status);
   const approveDisabledReason = !hasIssue
     ? "Available once the intake agent files the GitHub issue for this request."
     : !canApproveBuild(session.persona.role)
       ? `Only a product manager or product owner can approve builds. You are acting as ${session.persona.name} (${session.persona.role}).`
-      : !buildAgent.enabled
-        ? "Connect the build agent under Integrations first."
+      : !isAgentActive(buildAgent)
+        ? "The build agent is not running yet. Deploy it, or connect it under Integrations."
         : null;
 
   const latestJob = jobs.find((j) => j.status !== "superseded") ?? jobs[0] ?? null;
