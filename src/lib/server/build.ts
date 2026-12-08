@@ -16,7 +16,7 @@ import { ApiError, conflict, notFound } from "./http";
 import { getRequest, recordActivity, type ActorRef } from "./requests";
 import { getSettings } from "./settings";
 import { deliverNow, enqueueDelivery } from "./webhooks/dispatcher";
-import { buildBuildApprovedEvent, newEventId } from "./webhooks/envelope";
+import { buildBuildApprovedEvent, buildBuildCheckEvent, newEventId } from "./webhooks/envelope";
 
 export const BUILD_AGENT_ACTOR: ActorRef = { type: "automation", id: null, name: "Build agent" };
 
@@ -172,4 +172,35 @@ export async function recordBuildStatus(requestId: string, input: BuildStatusInp
     }
     return { changed: true, status: input.status };
   });
+}
+
+/**
+ * Asks a connected build agent to look at its Cloud Agent now, for when the agent's own wake or scheduled check
+ * has not reported the outcome yet.
+ */
+export async function requestBuildCheck(requestId: string, actor: ActorRef) {
+  const { deliveryId } = await withTransaction(async (tx) => {
+    const row = await lockBuildRow(tx, requestId);
+    if (!["building", "in_review"].includes(row.build_status)) {
+      throw conflict("no_running_build", "There is no running build to check for this request.");
+    }
+    const build = await getAgentConnection("build", tx);
+    if (!build.enabled) {
+      throw conflict("build_agent_not_connected", "Connect the build agent with its URL and token to check builds on demand.");
+    }
+    await recordActivity(tx, row.id, actor, "build.check_requested", `${actor.name} asked the build agent for the latest build status`);
+    const eventId = newEventId();
+    const id = await enqueueDelivery(tx, {
+      eventId,
+      eventType: WEBHOOK_EVENT_TYPES.buildCheck,
+      requestId: row.id,
+      jobId: null,
+      payload: buildBuildCheckEvent({ requestId: row.id, eventId, requestedBy: actor.name, environment: config.demoMode ? "demo" : "production" }),
+      settings: await getSettings(tx),
+      agent: build,
+    });
+    return { deliveryId: id };
+  });
+  const delivery = await deliverNow(deliveryId).catch(() => null);
+  return { deliveryId, delivery };
 }

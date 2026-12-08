@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlertTriangle, ArrowUpRight, Building2, ExternalLink, GitPullRequest, Info, Mail, UsersRound } from "lucide-react";
 import { ApproveBuildButton } from "@/components/app/approve-build-button";
+import { CheckBuildButton } from "@/components/app/check-build-button";
 import { ActivityFeed } from "@/components/app/activity-feed";
 import { AutoDispatch } from "@/components/app/auto-dispatch";
 import {
@@ -397,6 +398,11 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
                 <Info className="mt-px size-3.5 shrink-0" />
                 Approving starts the build agent, which hands the GitHub issue to a Cursor Cloud Agent to implement, test, review, and open a pull request.
               </p>
+            )}
+            {(request.build.status === "building" || request.build.status === "in_review") && buildAgent.enabled && (
+              <div className="mt-4">
+                <CheckBuildButton requestId={request.id} />
+              </div>
             )}
             {!activeBuild && request.build.status !== "released" && (
               <div className="mt-4">

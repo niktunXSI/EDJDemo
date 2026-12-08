@@ -159,6 +159,19 @@ export function buildBuildApprovedEvent(options: {
   };
 }
 
+export function buildBuildCheckEvent(options: { requestId: string; eventId: string; requestedBy: string; environment: string }) {
+  return {
+    id: options.eventId,
+    type: WEBHOOK_EVENT_TYPES.buildCheck,
+    schemaVersion: WEBHOOK_SCHEMA_VERSION,
+    occurredAt: new Date().toISOString(),
+    source: EVENT_SOURCE,
+    environment: options.environment,
+    correlationId: newCorrelationId(),
+    data: { requestId: options.requestId, requestedBy: options.requestedBy },
+  };
+}
+
 export function buildTestEvent(options: { eventId: string; baseUrl: string; environment: string; actor: string }) {
   return {
     id: options.eventId,

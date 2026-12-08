@@ -56,6 +56,18 @@ Set these on each deployment's page. Names that start with `CURSOR_` are not all
 Optional overrides: `CPI_BASE_URL`, `PORTAL_BASE_URL`, and `GITHUB_REPO` (the defaults are in each agent's
 `bot/lib/env.ts`), `ALLOW_PUBLIC_ISSUES`, `PORTAL_AGENT_KEY`, and `CPI_WEBHOOK_SECRET`.
 
+## Connect with URLs and tokens (instant, no timers)
+
+Pushed events don't depend on the agents' scheduled check-ins. Copy each deployment's stable URL and access token
+from its page under Deployed agents, then set:
+
+- Client Product Insights app secrets: `INTAKE_AGENT_URL`, `INTAKE_AGENT_TOKEN`, `BUILD_AGENT_URL`, `BUILD_AGENT_TOKEN`
+  (or enter them under **Integrations → Cursor agents** as an administrator).
+- Portal app secrets: `FEEDBACK_AGENT_URL` and `FEEDBACK_AGENT_TOKEN`.
+
+With the build agent connected this way, the Build panel also shows **Check build status**, which asks the agent to
+read its Cloud Agent and report the outcome right away.
+
 ## Switch over from the automations
 
 The switch is automatic once the agents check in: the intake agent takes queued requests from the webhook, and

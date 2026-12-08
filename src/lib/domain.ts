@@ -109,6 +109,7 @@ export const SOURCE_SYSTEM_LABELS: Record<string, string> = {
 export const WEBHOOK_EVENT_TYPES = {
   requestQueued: "feedback.request.queued",
   buildApproved: "feedback.request.build_approved",
+  buildCheck: "feedback.request.build_check",
   test: "integration.test",
 } as const;
 

@@ -7,7 +7,7 @@ import { GET as getRoute } from "@/app/api/v1/requests/[id]/route";
 import { POST as buildStatusRoute } from "@/app/api/v1/requests/[id]/build-status/route";
 import { getAgentConnection, updateAgentConnection } from "@/lib/server/agents";
 import { queueRequest } from "@/lib/server/automation";
-import { approveBuild, recordBuildStatus } from "@/lib/server/build";
+import { approveBuild, recordBuildStatus, requestBuildCheck } from "@/lib/server/build";
 import { sql } from "@/lib/server/db";
 import { getActivity, getRequest } from "@/lib/server/requests";
 import { getSettings, updateSettings } from "@/lib/server/settings";
@@ -297,5 +297,20 @@ describe("agents that check in instead of receiving pushes", () => {
     const res = await listRoute(agentRequest("/api/v1/requests?buildStatus=approved", apiKey));
     expect(res.status).toBe(200);
     expect((await res.json()).data.map((r: { id: string }) => r.id)).toEqual(["CPI-1006"]);
+  });
+});
+
+describe("checking a running build on demand", () => {
+  it("is refused without a running build and sends a build_check event to a connected build agent", async () => {
+    const r = await connect("build", [202, 202]);
+    await giveIssue("CPI-1006");
+    await expect(requestBuildCheck("CPI-1006", USER)).rejects.toMatchObject({ code: "no_running_build" });
+    await approveBuild("CPI-1006", PM, BASE);
+    await recordBuildStatus("CPI-1006", { status: "building", summary: "Started." });
+    const outcome = await requestBuildCheck("CPI-1006", USER);
+    expect(outcome.delivery?.status).toBe("delivered");
+    const event = JSON.parse(r.received.at(-1)!.body);
+    expect(event).toMatchObject({ type: "feedback.request.build_check", data: { requestId: "CPI-1006" } });
+    expect(r.received.at(-1)!.headers["x-bdk-session-key"]).toBe("build:CPI-1006");
   });
 });
