@@ -79,7 +79,11 @@ Webhook deliveries live in a durable database outbox. The first attempt happens 
 
 Each pass also returns expired automation leases to the queue.
 
-## GitHub issues automation
+## Cursor agents
+
+Three hosted Agent SDK agents run the loop from client idea to released change, and this app calls them directly: the intake agent (`agents/cpi-intake`) files the GitHub issue when a request is queued, and the build agent (in the portal repository) implements a request when a product manager clicks **Approve for build** on it. Requests filed by the portal's feedback agent show a **Client portal** tag. Deploying them, their secrets, connecting them under **Integrations → Cursor agents**, and switching over from the dashboard automations are in [docs/AGENT_SDK.md](./docs/AGENT_SDK.md).
+
+## GitHub issues automation (dashboard)
 
 A ready-to-use Cursor automation turns every new request into a structured GitHub issue in a repository you choose and links it back to the request. Issues carry only product context (no verbatim client feedback, names, or internal links), and public repositories require an explicit opt-in. Setup, secrets, and the agent prompt are in [docs/AUTOMATION.md](./docs/AUTOMATION.md); moving everything to another Cursor account is covered in [docs/MIGRATION.md](./docs/MIGRATION.md); the agent's helper is [`automation/cpi-github.mjs`](./automation/cpi-github.mjs) and its prompt is [`automation/PROMPT.md`](./automation/PROMPT.md).
 

@@ -196,6 +196,38 @@ curl -s -X POST "$CPI_BASE_URL/api/v1/requests/CPI-1033/result" \
 
 The response includes `currentRevision` and `revisionChangedSinceQueued`, so the workflow can tell whether the request was edited while it was being processed.
 
+### `POST /requests`
+
+Files a request on behalf of a client from another system (the client portal's feedback agent). The submitting advisor is the client's own advisor. Idempotent on `source.ref`: a repeat returns the first request with `200` and `created: false`.
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `title`, `requestType`, `productArea`, `priority` | as on the submit form | yes (`priority` defaults to `medium`) |
+| `clientId` | household ID, for example `HH-3113` | yes |
+| `originalFeedback`, `requestedOutcome`, `businessImpact` | string | yes |
+| `problemStatement`, `currentWorkaround`, `expectedBenefit`, `tags` | | no |
+| `channel` | | no (default `client_web`) |
+| `relatedRequestIds` | up to 5 `CPI-…` IDs | no |
+| `source` | `{ "system": "client_portal", "ref": "IDEA-…" }` | yes |
+
+Returns `201` with `{ data: { id, created, autoQueued, links } }`. Auto-queue applies as for the submit form.
+
+### `POST /requests/{id}/build-status`
+
+The build agent reports progress after a product manager approved the request (`409 build_not_approved` otherwise).
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `status` | `building`, `in_review`, `merged`, `released`, `failed` | yes |
+| `summary` | string (1–1000) | yes |
+| `prUrl`, `agentUrl` | https URL | no |
+
+`building` moves the request to In Progress and `released` to Delivered; both are recorded in the activity timeline. Repeating the current status and summary changes nothing. `GET /requests/{id}` returns the build under `build` and the filing system under `source`.
+
+### Agent events
+
+When an agent connection is on (**Integrations → Cursor agents**), the outbox posts events to `<agent URL>/v1/channels/cpi/events` with the usual `X-CPI-*` signature headers, plus `X-Agent-Alias-Token` and `X-BDK-Session-Key: <agent>:<request ID>`. `feedback.request.queued` goes to the intake agent instead of the webhook. `feedback.request.build_approved` goes to the build agent, with `data.issue`, `data.approvedBy`, and `data.source`.
+
 ### `POST /webhooks/dispatch`
 
 Processes due webhook deliveries and returns expired leases to the queue. Intended for `npm run worker` or a scheduler (cron) on serverless hosting.
