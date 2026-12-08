@@ -81,7 +81,7 @@ Each pass also returns expired automation leases to the queue.
 
 ## Cursor agents
 
-Three hosted Agent SDK agents run the loop from client idea to released change, and this app calls them directly: the intake agent (`agents/cpi-intake`) files the GitHub issue when a request is queued, and the build agent (in the portal repository) implements a request when a product manager clicks **Approve for build** on it. Requests filed by the portal's feedback agent show a **Client portal** tag. Deploying them, their secrets, connecting them under **Integrations → Cursor agents**, and switching over from the dashboard automations are in [docs/AGENT_SDK.md](./docs/AGENT_SDK.md).
+Three hosted Agent SDK agents run the loop from client idea to released change, and this app calls them directly: the intake agent (`agents/cpi-intake`) files the GitHub issue when a request is queued, and the build agent (in the portal repository) implements a request when a product manager clicks **Approve for build** on it. Requests filed by the portal's feedback agent show a **Client portal** tag. The agents check in every minute and fetch their own work; **Integrations → Cursor agents** shows them as Active. Deploying them and their secrets are in [docs/AGENT_SDK.md](./docs/AGENT_SDK.md).
 
 ## GitHub issues automation (dashboard)
 

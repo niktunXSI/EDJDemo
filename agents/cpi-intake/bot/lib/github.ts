@@ -1,4 +1,4 @@
-import { issueRepo, secret, setting } from "./env.js";
+import { DEMO_ISSUE_REPO, issueRepo, secret, setting } from "./env.js";
 
 export type GitHubResult = { status: number; data: unknown };
 
@@ -30,13 +30,17 @@ export const githubMessage = (data: unknown) => (data as { message?: string } | 
 
 export type Issue = { number: number; html_url: string; title: string; state: string; body: string | null; pull_request?: unknown };
 
-/** Public repositories receive issues only when ALLOW_PUBLIC_ISSUES is set, because issues there are world-readable. */
+/**
+ * Public repositories receive issues only when opted in, because issues there are world-readable: the synthetic
+ * demo repository is opted in here, and any other public repository needs ALLOW_PUBLIC_ISSUES=true.
+ */
 export async function assertRepositoryAllowed() {
   const repo = issueRepo();
   const res = await github("GET", `/repos/${repo}`);
   if (res.status !== 200) throw new Error(`Could not read repository ${repo} (HTTP ${res.status}: ${githubMessage(res.data)}).`);
   const isPrivate = (res.data as { private?: boolean }).private === true;
-  if (!isPrivate && setting("ALLOW_PUBLIC_ISSUES") !== "true") {
+  const optedIn = setting("ALLOW_PUBLIC_ISSUES") === "true" || repo.toLowerCase() === DEMO_ISSUE_REPO.toLowerCase();
+  if (!isPrivate && !optedIn) {
     throw new Error(`Refusing to publish to ${repo} because it is public. Set ALLOW_PUBLIC_ISSUES=true only for synthetic demo data.`);
   }
 }

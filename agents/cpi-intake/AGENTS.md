@@ -25,7 +25,11 @@ Run the CLI under Node, never Bun.
 
 ## Secrets (deployment)
 
-`CPI_BASE_URL` (the app's address), `CPI_API_KEY`, `CPI_APP_TOKEN` (a Cursor API key that can open the
-app), `GITHUB_REPO` (`owner/name`), `GITHUB_TOKEN`, `ALLOW_PUBLIC_ISSUES` (`true` only for a public demo
-repository), and optionally `CPI_WEBHOOK_SECRET` (the app's webhook signing secret, for a second signature
-check). `hosting.egressDomains` in `bot/agent.ts` must name the app's host.
+Required: `CPI_API_KEY`, `CPI_APP_TOKEN` (a Cursor API key that can open the app), and `GITHUB_TOKEN` (issues
+read/write). Optional overrides: `CPI_BASE_URL` and `GITHUB_REPO` (defaults in `bot/lib/env.ts`),
+`ALLOW_PUBLIC_ISSUES` (`true` to file in a public repository other than the opted-in demo repository), and
+`CPI_WEBHOOK_SECRET` (the app's webhook signing secret, for a second signature check on pushed events).
+
+`bot/schedules/check-in.ts` runs every minute: it checks in with Client Product Insights (which then stops using its
+webhook for queued requests) and starts one intake turn per newly queued request. Pushed events from a connected URL
+and token work too; both paths share one dedupe key.

@@ -1,6 +1,7 @@
 import { prompt } from "@grok/agent-sdk";
 import { defineChannel, POST } from "@grok/agent-sdk/channels";
 import { z } from "zod";
+import { firstDispatch } from "../lib/dispatch.js";
 import { setting } from "../lib/env.js";
 import { verifyCpiSignature } from "../lib/signature.js";
 
@@ -10,7 +11,8 @@ const queuedEvent = z.object({
 });
 
 /**
- * Client Product Insights posts its signed events here (the alias token is checked by the hosting platform).
+ * Client Product Insights posts its signed events here when the agent is connected with a URL and token (the alias
+ * token is checked by the hosting platform). Without that, the check-in schedule finds queued requests instead.
  * A queued request starts one intake turn; test events and other types are acknowledged and ignored.
  */
 export default defineChannel({
@@ -18,7 +20,7 @@ export default defineChannel({
     POST("/events", {
       description: "Signed Client Product Insights event. feedback.request.queued starts an intake turn.",
       bodySchema: z.unknown(),
-      handler: async (request, { body, send, waitUntil }) => {
+      handler: async (request, { body, host, send, waitUntil }) => {
         const secret = setting("CPI_WEBHOOK_SECRET");
         if (secret) {
           const valid = verifyCpiSignature({
@@ -33,6 +35,7 @@ export default defineChannel({
         if (!event.success) return new Response(null, { status: 202 });
         const { requestId, revision } = event.data.data;
         const id = requestId.toUpperCase();
+        if (!(await firstDispatch(host.kv, id, revision))) return new Response(null, { status: 202 });
         waitUntil(
           send(
             prompt`
@@ -46,4 +49,15 @@ export default defineChannel({
       },
     }),
   ],
+  // The every-minute check-in hands newly queued requests to the request's intake conversation.
+  receive: async (input, { send }) => {
+    const requestId = typeof input.target?.requestId === "string" ? input.target.requestId.toUpperCase() : null;
+    const revision = typeof input.target?.revision === "number" ? input.target.revision : null;
+    return send(input.message, {
+      continuationToken: requestId && revision ? `cpi:${requestId}:r${revision}` : undefined,
+      auth: input.auth,
+      admission: "coalesce",
+      title: requestId ? `${requestId} → GitHub issue` : "Queued request",
+    });
+  },
 });
