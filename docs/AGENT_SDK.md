@@ -65,6 +65,11 @@ from its page under Deployed agents, then set:
   (or enter them under **Integrations → Cursor agents** as an administrator).
 - Portal app secrets: `FEEDBACK_AGENT_URL` and `FEEDBACK_AGENT_TOKEN`.
 
+A hosted URL looks like `https://api.cursor.com/v1/agent-sdk/<applicationId>`. Hosting admits these events through
+each `cpi` channel's `hmacSignatureAuth` policy, which checks Client Product Insights' signature against the agent's
+`CPI_API_KEY` secret, so that secret must be an Agent API key this app accepts. The token is only sent to local
+agents.
+
 With the build agent connected this way, the Build panel also shows **Check build status**, which asks the agent to
 read its Cloud Agent and report the outcome right away.
 

@@ -226,7 +226,7 @@ The build agent reports progress after a product manager approved the request (`
 
 ### Agent events
 
-When an agent connection is on (**Integrations → Cursor agents**), the outbox posts events to the agent's `cpi` channel `/events` route: `<agent URL>/channels/cpi/events` for a Cursor-hosted URL (`https://api.cursor.com/v1/agent-sdk/<applicationId>`), and `<agent URL>/v1/channels/cpi/events` for a local or legacy one. It sends the usual `X-CPI-*` signature headers, plus `X-Agent-Alias-Token` and `X-BDK-Session-Key: <agent>:<request ID>`. `feedback.request.queued` goes to the intake agent instead of the webhook. `feedback.request.build_approved` goes to the build agent, with `data.issue`, `data.approvedBy`, and `data.source`.
+When an agent connection is on (**Integrations → Cursor agents**), the outbox posts events to the agent's `cpi` channel `/events` route: `<agent URL>/channels/cpi/events` for a Cursor-hosted URL (`https://api.cursor.com/v1/agent-sdk/<applicationId>`), and `<agent URL>/v1/channels/cpi/events` for a local or legacy one. It sends the usual `X-CPI-*` signature headers, plus `X-CPI-Agent-Signature`: `sha256=<hex HMAC-SHA256 of the body>` under each accepted Agent API key, comma-separated. Hosting admits the event only when one signature matches the agent's `CPI_API_KEY` secret. Local and legacy hosts also get `X-Agent-Alias-Token` and `X-BDK-Session-Key: <agent>:<request ID>`; hosting refuses a session key on a signature-admitted route. `feedback.request.queued` goes to the intake agent instead of the webhook. `feedback.request.build_approved` goes to the build agent, with `data.issue`, `data.approvedBy`, and `data.source`.
 
 ### `POST /webhooks/dispatch`
 

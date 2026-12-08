@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { POST as approveRoute } from "@/app/api/requests/[id]/approve-build/route";
 import { PATCH as agentsRoute } from "@/app/api/integrations/agents/route";
@@ -83,6 +84,8 @@ describe("queueing to the intake agent", () => {
     expect(headers["x-agent-alias-token"]).toBe("alias_intake_token_123456");
     expect(headers["x-bdk-session-key"]).toBe("intake:CPI-1006");
     expect(headers.authorization).toBeUndefined();
+    const apiKey = (await getSettings()).storedApiKey!;
+    expect(headers["x-cpi-agent-signature"]).toBe(`sha256=${createHmac("sha256", apiKey).update(body).digest("hex")}`);
     const secret = (await getSettings()).secret;
     const check = verifySignature({
       secret,
@@ -101,6 +104,26 @@ describe("queueing to the intake agent", () => {
     expect(row.target_url).toMatch(/\/intake-agent\/v1\/channels\/cpi\/events$/);
     const activity = await getActivity("CPI-1006");
     expect(activity.some((e) => e.summary.startsWith("Sent to the intake agent"))).toBe(true);
+  });
+
+  it("signs events for a hosted agent with every Agent API key and leaves out the alias token and session key", async () => {
+    process.env.AGENT_API_KEYS = "cpi_key_one_123456,cpi_key_two_123456";
+    try {
+      receiver = await startReceiver([202]);
+      const hosted = receiver.url.replace("/hooks/cpi", "/v1/agent-sdk/app-intake");
+      await updateAgentConnection("intake", { url: hosted, token: "alias_intake_token_123456", enabled: true }, "test");
+      const outcome = await queueRequest("CPI-1006", USER, BASE);
+      expect(outcome.delivery?.status).toBe("delivered");
+      const { headers, body } = receiver.received[0];
+      const sign = (key: string) => `sha256=${createHmac("sha256", key).update(body).digest("hex")}`;
+      expect(headers["x-cpi-agent-signature"]).toBe(`${sign("cpi_key_one_123456")},${sign("cpi_key_two_123456")}`);
+      expect(headers["x-agent-alias-token"]).toBeUndefined();
+      expect(headers["x-bdk-session-key"]).toBeUndefined();
+      const [row] = await sql<{ target_url: string }>("select target_url from webhook_deliveries where request_id = 'CPI-1006'");
+      expect(row.target_url).toMatch(/\/v1\/agent-sdk\/app-intake\/channels\/cpi\/events$/);
+    } finally {
+      delete process.env.AGENT_API_KEYS;
+    }
   });
 
   it("still delivers to the agent while the webhook is disabled", async () => {
