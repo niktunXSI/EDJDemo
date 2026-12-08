@@ -9,6 +9,8 @@ import { validateWebhookUrl } from "./settings";
 export const AGENT_EVENTS_PATH = "/v1/channels/cpi/events";
 /** Header the Agent SDK hosting platform checks before a custom route runs. */
 export const AGENT_TOKEN_HEADER = "x-agent-alias-token";
+/** Requests with the same value run in one hosted session, in arrival order. */
+export const AGENT_SESSION_KEY_HEADER = "x-bdk-session-key";
 
 const ENV: Record<AgentId, { url: string; token: string }> = {
   intake: { url: "INTAKE_AGENT_URL", token: "INTAKE_AGENT_TOKEN" },

@@ -71,6 +71,7 @@ describe("queueing to the intake agent", () => {
     expect(r.received).toHaveLength(1);
     const { headers, body } = r.received[0];
     expect(headers["x-agent-alias-token"]).toBe("alias_intake_token_123456");
+    expect(headers["x-bdk-session-key"]).toBe("intake:CPI-1006");
     expect(headers.authorization).toBeUndefined();
     const secret = (await getSettings()).secret;
     const check = verifySignature({
@@ -136,6 +137,7 @@ describe("approving a build", () => {
     expect(request?.build).toMatchObject({ status: "approved", approvedBy: "Jordan Ellis" });
     expect(r.received).toHaveLength(1);
     expect(r.received[0].headers["x-agent-alias-token"]).toBe("alias_build_token_123456");
+    expect(r.received[0].headers["x-bdk-session-key"]).toBe("build:CPI-1006");
     const event = JSON.parse(r.received[0].body);
     expect(event.type).toBe("feedback.request.build_approved");
     expect(event.data).toMatchObject({ requestId: "CPI-1006", issue: { key: ISSUE.key, number: 5 }, approvedBy: { name: "Jordan Ellis" } });
