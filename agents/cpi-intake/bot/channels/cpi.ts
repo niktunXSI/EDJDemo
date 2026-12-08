@@ -1,5 +1,5 @@
 import { prompt } from "@grok/agent-sdk";
-import { defineChannel, POST } from "@grok/agent-sdk/channels";
+import { defineChannel, hmacSignatureAuth, localDevStrict, POST } from "@grok/agent-sdk/channels";
 import { z } from "zod";
 import { firstDispatch } from "../lib/dispatch.js";
 import { setting } from "../lib/env.js";
@@ -11,11 +11,14 @@ const queuedEvent = z.object({
 });
 
 /**
- * Client Product Insights posts its signed events here when the agent is connected with a URL and token (the alias
- * token is checked by the hosting platform). Without that, the check-in schedule finds queued requests instead.
- * A queued request starts one intake turn; test events and other types are acknowledged and ignored.
+ * Client Product Insights posts its signed events here when the agent is connected with a URL and token. Without
+ * that, the check-in schedule finds queued requests instead. A queued request starts one intake turn; test events
+ * and other types are acknowledged and ignored.
  */
 export default defineChannel({
+  // Hosting admits a custom route only through a catch policy: the app signs each body with its Agent API keys, and
+  // one signature must match CPI_API_KEY.
+  auth: [hmacSignatureAuth({ header: "x-cpi-agent-signature", secret: "CPI_API_KEY", prefix: "sha256=", separator: "," }), localDevStrict()],
   routes: [
     POST("/events", {
       description: "Signed Client Product Insights event. feedback.request.queued starts an intake turn.",
