@@ -399,7 +399,10 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
                 Approving starts the build agent, which hands the GitHub issue to a Cursor Cloud Agent to implement, test, review, and open a pull request.
               </p>
             )}
-            {(request.build.status === "building" || request.build.status === "in_review") && buildAgent.enabled && (
+            {(request.build.status === "building" ||
+              request.build.status === "in_review" ||
+              (request.build.status === "failed" && request.build.agentUrl)) &&
+              buildAgent.enabled && (
               <div className="mt-4">
                 <CheckBuildButton requestId={request.id} />
               </div>
