@@ -6,7 +6,14 @@ import { maskSecret, registerSecret, sanitizeUrl } from "./redact";
 import { validateWebhookUrl } from "./settings";
 
 /** Route every agent mounts for Client Product Insights events (`bot/channels/cpi.ts`). */
-export const AGENT_EVENTS_PATH = "/v1/channels/cpi/events";
+const CHANNEL_ROUTE = "/channels/cpi/events";
+/**
+ * Cursor hosting serves a deployment at `/v1/agent-sdk/<applicationId>[/<slug>]` and its channel routes
+ * directly under that, without the `/v1` that local and legacy `/engine` hosts put before `/channels`.
+ */
+const HOSTED_DEPLOYMENT_PATH = /^\/v1\/agent-sdk\/[^/]+(\/[^/]+)?$/;
+/** Hosted deployments are served from api.cursor.com only; the api2.cursor.sh backend has no agent routes. */
+const HOSTED_ORIGIN = "https://api.cursor.com";
 /** Header the Agent SDK hosting platform checks before a custom route runs. */
 export const AGENT_TOKEN_HEADER = "x-agent-alias-token";
 /** An agent that checked in this recently picks up work by itself (it checks in every minute). */
@@ -126,7 +133,13 @@ export function toPublicConnection(c: AgentConnection): PublicAgentConnection {
 
 /** Full URL of the agent's Client Product Insights events route. */
 export function agentEventsUrl(connection: Pick<AgentConnection, "url">) {
-  return `${connection.url}${AGENT_EVENTS_PATH}`;
+  const url = new URL(connection.url);
+  const path = url.pathname.replace(/\/+$/, "");
+  if (HOSTED_DEPLOYMENT_PATH.test(path)) {
+    const origin = url.hostname === "api2.cursor.sh" ? HOSTED_ORIGIN : url.origin;
+    return `${origin}${path}${CHANNEL_ROUTE}`;
+  }
+  return `${connection.url}/v1${CHANNEL_ROUTE}`;
 }
 
 export interface AgentConnectionPatch {

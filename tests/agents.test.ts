@@ -5,7 +5,7 @@ import { POST as heartbeatRoute } from "@/app/api/v1/agents/[id]/heartbeat/route
 import { GET as listRoute, POST as createRoute } from "@/app/api/v1/requests/route";
 import { GET as getRoute } from "@/app/api/v1/requests/[id]/route";
 import { POST as buildStatusRoute } from "@/app/api/v1/requests/[id]/build-status/route";
-import { getAgentConnection, updateAgentConnection } from "@/lib/server/agents";
+import { agentEventsUrl, getAgentConnection, updateAgentConnection } from "@/lib/server/agents";
 import { queueRequest } from "@/lib/server/automation";
 import { approveBuild, recordBuildStatus, requestBuildCheck } from "@/lib/server/build";
 import { sql } from "@/lib/server/db";
@@ -51,6 +51,15 @@ describe("agent connections", () => {
     const c = await getAgentConnection("intake");
     expect(c).toMatchObject({ enabled: true, url: "https://agents.example.com/cpi-intake", source: "environment" });
     await expect(updateAgentConnection("intake", { enabled: false }, "test")).rejects.toMatchObject({ code: "managed_by_environment" });
+  });
+
+  it("posts to channel routes the way each kind of host serves them", () => {
+    const app = "https://api.cursor.com/v1/agent-sdk/9fa21d7b-ac3b-4790-8d53-2cbcaf5ef9e7";
+    expect(agentEventsUrl({ url: app })).toBe(`${app}/channels/cpi/events`);
+    expect(agentEventsUrl({ url: `${app}/cpi-intake` })).toBe(`${app}/cpi-intake/channels/cpi/events`);
+    expect(agentEventsUrl({ url: app.replace("api.cursor.com", "api2.cursor.sh") })).toBe(`${app}/channels/cpi/events`);
+    expect(agentEventsUrl({ url: "https://agents.example.com/cpi-intake" })).toBe("https://agents.example.com/cpi-intake/v1/channels/cpi/events");
+    expect(agentEventsUrl({ url: "https://api.cursor.com/engine" })).toBe("https://api.cursor.com/engine/v1/channels/cpi/events");
   });
 
   it("refuses to switch on without a URL and token", async () => {
