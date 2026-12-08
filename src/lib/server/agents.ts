@@ -1,9 +1,11 @@
 import "server-only";
+import { createHmac } from "node:crypto";
 import { AGENT_IDS, type AgentId } from "@/lib/domain";
+import { config } from "./config";
 import { sql, type Queryable } from "./db";
 import { ApiError } from "./http";
 import { maskSecret, registerSecret, sanitizeUrl } from "./redact";
-import { validateWebhookUrl } from "./settings";
+import { getSettings, validateWebhookUrl } from "./settings";
 
 /** Route every agent mounts for Client Product Insights events (`bot/channels/cpi.ts`). */
 const CHANNEL_ROUTE = "/channels/cpi/events";
@@ -14,8 +16,14 @@ const CHANNEL_ROUTE = "/channels/cpi/events";
 const HOSTED_DEPLOYMENT_PATH = /^\/v1\/agent-sdk\/[^/]+(\/[^/]+)?$/;
 /** Hosted deployments are served from api.cursor.com only; the api2.cursor.sh backend has no agent routes. */
 const HOSTED_ORIGIN = "https://api.cursor.com";
-/** Header the Agent SDK hosting platform checks before a custom route runs. */
+/** Header a local or legacy `/engine` host checks before a custom route runs. */
 export const AGENT_TOKEN_HEADER = "x-agent-alias-token";
+/**
+ * Hosted (architecture v2) deployments admit a custom route only through the channel's own auth policy. The agents'
+ * `cpi` channels use `hmacSignatureAuth` on this header with their `CPI_API_KEY` secret, the Agent API key they
+ * already call this app with.
+ */
+export const AGENT_SIGNATURE_HEADER = "x-cpi-agent-signature";
 /** An agent that checked in this recently picks up work by itself (it checks in every minute). */
 export const AGENT_POLLING_WINDOW_MS = 5 * 60 * 1000;
 /** Requests with the same value run in one hosted session, in arrival order. */
@@ -132,14 +140,27 @@ export function toPublicConnection(c: AgentConnection): PublicAgentConnection {
 }
 
 /** Full URL of the agent's Client Product Insights events route. */
+export function isHostedAgent(connection: Pick<AgentConnection, "url">) {
+  return HOSTED_DEPLOYMENT_PATH.test(new URL(connection.url).pathname.replace(/\/+$/, ""));
+}
+
 export function agentEventsUrl(connection: Pick<AgentConnection, "url">) {
   const url = new URL(connection.url);
   const path = url.pathname.replace(/\/+$/, "");
-  if (HOSTED_DEPLOYMENT_PATH.test(path)) {
+  if (isHostedAgent(connection)) {
     const origin = url.hostname === "api2.cursor.sh" ? HOSTED_ORIGIN : url.origin;
     return `${origin}${path}${CHANNEL_ROUTE}`;
   }
   return `${connection.url}/v1${CHANNEL_ROUTE}`;
+}
+
+/**
+ * `sha256=<hex HMAC-SHA256 of the body>` under every Agent API key this app accepts, comma-separated, so the agent
+ * verifies with whichever key it holds. Empty when no key exists yet.
+ */
+export async function agentSignature(rawBody: string) {
+  const keys = config.envApiKeys.length ? config.envApiKeys : [(await getSettings()).storedApiKey ?? ""].filter(Boolean);
+  return keys.map((key) => `sha256=${createHmac("sha256", key).update(rawBody).digest("hex")}`).join(",");
 }
 
 export interface AgentConnectionPatch {

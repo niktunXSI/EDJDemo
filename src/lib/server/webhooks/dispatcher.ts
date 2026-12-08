@@ -1,7 +1,16 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { AGENT_LABELS, isOneOf, AGENT_IDS, WEBHOOK_EVENT_TYPES, type DeliveryStatus } from "@/lib/domain";
-import { AGENT_SESSION_KEY_HEADER, AGENT_TOKEN_HEADER, agentEventsUrl, getAgentConnection, type AgentConnection } from "../agents";
+import {
+  AGENT_SESSION_KEY_HEADER,
+  AGENT_SIGNATURE_HEADER,
+  AGENT_TOKEN_HEADER,
+  agentEventsUrl,
+  agentSignature,
+  getAgentConnection,
+  isHostedAgent,
+  type AgentConnection,
+} from "../agents";
 import { config } from "../config";
 import { sql, type Queryable } from "../db";
 import { ApiError, conflict, notFound } from "../http";
@@ -166,9 +175,13 @@ async function send(row: DeliveryRow, settings: IntegrationSettings, attemptNumb
       };
     }
     target = agentEventsUrl(connection);
-    headers[AGENT_TOKEN_HEADER] = connection.token;
-    // One hosted conversation per request and agent, so the agent's follow-ups and wakes stay together.
-    if (row.request_id) headers[AGENT_SESSION_KEY_HEADER] = `${connection.id}:${row.request_id}`;
+    const signature = await agentSignature(rawBody);
+    if (signature) headers[AGENT_SIGNATURE_HEADER] = signature;
+    // Hosting answers 400 to a session key on a signature-admitted route, so only local and legacy hosts get it.
+    if (!isHostedAgent(connection)) {
+      headers[AGENT_TOKEN_HEADER] = connection.token;
+      if (row.request_id) headers[AGENT_SESSION_KEY_HEADER] = `${connection.id}:${row.request_id}`;
+    }
   }
   if (!target) {
     return { outcome: "network_error", statusCode: null, error: "No webhook URL is configured.", responseExcerpt: null, retryable: false, durationMs: 0 };
