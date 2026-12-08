@@ -181,8 +181,10 @@ export async function recordBuildStatus(requestId: string, input: BuildStatusInp
 export async function requestBuildCheck(requestId: string, actor: ActorRef) {
   const { deliveryId } = await withTransaction(async (tx) => {
     const row = await lockBuildRow(tx, requestId);
-    if (!["building", "in_review"].includes(row.build_status)) {
-      throw conflict("no_running_build", "There is no running build to check for this request.");
+    // A failed build whose Cloud Agent ran can still gain a pull request, for example one a person released later.
+    const checkable = ["building", "in_review"].includes(row.build_status) || (row.build_status === "failed" && row.build_agent_url !== null);
+    if (!checkable) {
+      throw conflict("no_running_build", "There is no build with a Cloud Agent to check for this request.");
     }
     const build = await getAgentConnection("build", tx);
     if (!build.enabled) {

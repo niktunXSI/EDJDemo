@@ -345,4 +345,21 @@ describe("checking a running build on demand", () => {
     expect(event).toMatchObject({ type: "feedback.request.build_check", data: { requestId: "CPI-1006" } });
     expect(r.received.at(-1)!.headers["x-bdk-session-key"]).toBe("build:CPI-1006");
   });
+
+  it("checks a failed build only when its Cloud Agent ran", async () => {
+    const r = await connect("build", [202, 202]);
+    await giveIssue("CPI-1006");
+    await approveBuild("CPI-1006", PM, BASE);
+    await recordBuildStatus("CPI-1006", { status: "failed", summary: "The Cloud Agent could not start." });
+    await expect(requestBuildCheck("CPI-1006", USER)).rejects.toMatchObject({ code: "no_running_build" });
+
+    await recordBuildStatus("CPI-1006", {
+      status: "failed",
+      summary: "No pull request: creation was queued for approval.",
+      agentUrl: "https://cursor.com/agents/bc-123",
+    });
+    const outcome = await requestBuildCheck("CPI-1006", USER);
+    expect(outcome.delivery?.status).toBe("delivered");
+    expect(JSON.parse(r.received.at(-1)!.body)).toMatchObject({ type: "feedback.request.build_check" });
+  });
 });
