@@ -1,5 +1,14 @@
 import { z } from "zod";
-import { AUTOMATION_STATUSES, CHANNELS, PRIORITIES, PRODUCT_AREAS, REQUEST_STATUSES, REQUEST_TYPES } from "./domain";
+import {
+  AGENT_IDS,
+  AUTOMATION_STATUSES,
+  CHANNELS,
+  PRIORITIES,
+  PRODUCT_AREAS,
+  REPORTED_BUILD_STATUSES,
+  REQUEST_STATUSES,
+  REQUEST_TYPES,
+} from "./domain";
 
 // Rejects content that looks like a Social Security number or a full account number.
 const SENSITIVE_PATTERNS = [/\b\d{3}-\d{2}-\d{4}\b/, /\b\d{9,17}\b/];
@@ -53,6 +62,23 @@ export const createRequestSchema = z.object({
   tags: tagsSchema.default([]),
 });
 export type CreateRequestInput = z.infer<typeof createRequestSchema>;
+
+/**
+ * A request filed by another system's agent (the client portal's feedback agent) on behalf of a client.
+ * The submitting advisor is the client's own advisor, so it is not part of the input.
+ */
+export const agentCreateRequestSchema = createRequestSchema
+  .omit({ advisorId: true, clientId: true })
+  .extend({
+    clientId: z.string().trim().min(1, "Name the client or household the feedback came from."),
+    channel: z.enum(CHANNELS).default("client_web"),
+    relatedRequestIds: z.array(z.string().trim().regex(/^CPI-\d+$/i)).max(5).default([]),
+    source: z.object({
+      system: z.literal("client_portal"),
+      ref: z.string().trim().min(3).max(80).regex(/^[A-Za-z0-9_.:-]+$/, "Source references use letters, numbers, and . _ : -"),
+    }),
+  });
+export type AgentCreateRequestInput = z.infer<typeof agentCreateRequestSchema>;
 
 export const updateRequestSchema = z
   .object({
@@ -138,6 +164,40 @@ export const resultSchema = z
     message: "Provide an error description when the outcome is failed.",
     path: ["error"],
   });
+
+const httpsUrl = z
+  .string()
+  .trim()
+  .url("Provide a valid URL.")
+  .max(500)
+  .refine((u) => /^https:\/\//i.test(u), "URLs must use https.");
+
+export const buildStatusSchema = z.object({
+  status: z.enum(REPORTED_BUILD_STATUSES),
+  summary: z.string().trim().min(1).max(1000),
+  prUrl: httpsUrl.optional(),
+  agentUrl: httpsUrl.optional(),
+});
+
+export const agentConnectionSchema = z
+  .object({
+    id: z.enum(AGENT_IDS),
+    enabled: z.boolean().optional(),
+    url: z
+      .string()
+      .trim()
+      .max(2048)
+      .refine((v) => v === "" || /^https?:\/\//i.test(v), "Agent URLs must start with https:// (or http:// for localhost).")
+      .optional(),
+    token: z
+      .string()
+      .trim()
+      .max(8192)
+      .refine((v) => v === "" || v.length >= 8, "Access tokens must be at least 8 characters.")
+      .refine((v) => !/\s/.test(v), "Paste only the token itself; it cannot contain spaces or line breaks.")
+      .optional(),
+  })
+  .strict();
 
 export const listQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),

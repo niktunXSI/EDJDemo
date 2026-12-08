@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { AlertTriangle, CheckCircle2, CircleSlash, FlaskConical, Globe, KeyRound, ShieldCheck } from "lucide-react";
+import { AgentConnections } from "@/components/app/agent-connections";
 import { AutoDispatch } from "@/components/app/auto-dispatch";
 import { MockTag } from "@/components/app/badges";
 import { CodeBlock } from "@/components/app/code-block";
@@ -11,6 +12,7 @@ import { MockInbox } from "@/components/app/mock-inbox";
 import { PageHeader, Panel } from "@/components/app/page-header";
 import { formatDateTime } from "@/lib/format";
 import { curlExamples, NODE_VERIFY_SNIPPET, PYTHON_VERIFY_SNIPPET, SIGNATURE_HEADERS } from "@/lib/integration-docs";
+import { listAgentConnections, toPublicConnection } from "@/lib/server/agents";
 import { automationOverview } from "@/lib/server/automation";
 import { config } from "@/lib/server/config";
 import { sql } from "@/lib/server/db";
@@ -151,14 +153,28 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
 }
 
 async function ConnectionTab({ url }: { url: string }) {
-  const [settings, session] = await Promise.all([getSettings(), getDemoSession()]);
+  const [settings, session, agents] = await Promise.all([getSettings(), getDemoSession(), listAgentConnections()]);
   const p = toPublicSettings(settings);
   const canAdmin = session.viewer?.isAdmin ?? false;
+  const intakeConnected = agents.some((a) => a.id === "intake" && a.enabled);
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
-      <Panel title="Outbound webhook" description={`Last changed ${formatDateTime(p.updatedAt)}${p.updatedBy ? ` by ${p.updatedBy}` : ""}`}>
-        <IntegrationSettingsForm settings={p} mockReceiverUrl={`${url}/api/mock-receiver`} canAdmin={canAdmin} />
-      </Panel>
+      <div className="flex min-w-0 flex-col gap-6">
+        <Panel
+          title="Cursor agents"
+          description="Hosted Agent SDK deployments this app calls directly. Events use the same outbox, retries, signatures, and delivery log as the webhook."
+        >
+          <AgentConnections agents={agents.map(toPublicConnection)} canAdmin={canAdmin} />
+          {intakeConnected && (
+            <p className="mt-4 rounded-md border border-[#c2d9cb] bg-[#eef5f0] px-3 py-2 text-[12px] leading-relaxed text-[#1d4a37]">
+              The intake agent is connected, so queued requests go to it instead of the outbound webhook below.
+            </p>
+          )}
+        </Panel>
+        <Panel title="Outbound webhook" description={`Last changed ${formatDateTime(p.updatedAt)}${p.updatedBy ? ` by ${p.updatedBy}` : ""}`}>
+          <IntegrationSettingsForm settings={p} mockReceiverUrl={`${url}/api/mock-receiver`} canAdmin={canAdmin} />
+        </Panel>
+      </div>
       <div className="flex flex-col gap-6">
         <Panel title="Credentials" description="Stored server-side and never sent to the browser unless you choose Reveal.">
           <div className="divide-y divide-border/70">

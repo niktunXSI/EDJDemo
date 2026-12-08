@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { DeliveryStatus } from "@/lib/domain";
+import { AGENT_LABELS, isOneOf, AGENT_IDS, WEBHOOK_EVENT_TYPES, type DeliveryStatus } from "@/lib/domain";
+import { AGENT_TOKEN_HEADER, agentEventsUrl, getAgentConnection, type AgentConnection } from "../agents";
 import { config } from "../config";
 import { sql, type Queryable } from "../db";
 import { ApiError, conflict, notFound } from "../http";
@@ -23,7 +24,8 @@ export interface DeliveryRow {
   request_id: string | null;
   job_id: string | null;
   payload: string;
-  destination: "mock" | "external";
+  destination: "mock" | "external" | "agent";
+  agent_id: string | null;
   target_url: string | null;
   status: DeliveryStatus;
   attempt_count: number;
@@ -54,14 +56,17 @@ export async function enqueueDelivery(
     jobId: string | null;
     payload: unknown;
     settings: IntegrationSettings;
+    /** Address the delivery to a hosted agent instead of the webhook destination. */
+    agent?: AgentConnection;
     isTest?: boolean;
   },
 ) {
   const id = newDeliveryId();
-  const destination = options.settings.destination;
+  const destination = options.agent ? "agent" : options.settings.destination;
+  const target = options.agent ? agentEventsUrl(options.agent) : destination === "external" ? options.settings.url : MOCK_TARGET;
   await q.query(
-    `insert into webhook_deliveries (id, event_id, event_type, request_id, job_id, payload, destination, target_url, max_attempts, is_test)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    `insert into webhook_deliveries (id, event_id, event_type, request_id, job_id, payload, destination, target_url, max_attempts, is_test, agent_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
       id,
       options.eventId,
@@ -70,9 +75,10 @@ export async function enqueueDelivery(
       options.jobId,
       JSON.stringify(options.payload),
       destination,
-      destination === "external" ? options.settings.url : MOCK_TARGET,
+      target,
       config.webhookMaxAttempts,
       options.isTest ?? false,
+      options.agent?.id ?? null,
     ],
   );
   return id;
@@ -84,12 +90,13 @@ export function backoffMs(attemptNumber: number, random = Math.random()) {
   return Math.min(Math.round(base * jitter), MAX_BACKOFF_MS);
 }
 
-async function claimDue(limit: number, onlyId?: string): Promise<DeliveryRow[]> {
+/** Claims due rows. Agent deliveries are always sent; webhook deliveries only while the webhook is enabled. */
+async function claimDue(limit: number, includeWebhook: boolean, onlyId?: string): Promise<DeliveryRow[]> {
   const params: unknown[] = [limit];
-  let filter = "";
+  let filter = includeWebhook ? "" : "and destination = 'agent'";
   if (onlyId) {
     params.push(onlyId);
-    filter = "and id = $2";
+    filter += ` and id = $${params.length}`;
   }
   return sql<DeliveryRow>(
     `update webhook_deliveries set status = 'sending', locked_until = now() + interval '90 seconds', updated_at = now()
@@ -144,7 +151,23 @@ async function send(row: DeliveryRow, settings: IntegrationSettings, attemptNumb
     };
   }
 
-  const target = row.target_url;
+  let target = row.target_url;
+  if (row.destination === "agent") {
+    const agentId = isOneOf(AGENT_IDS, row.agent_id) ? row.agent_id : null;
+    const connection = agentId ? await getAgentConnection(agentId) : null;
+    if (!connection?.enabled) {
+      return {
+        outcome: "network_error",
+        statusCode: null,
+        error: `The ${agentId ? AGENT_LABELS[agentId].toLowerCase() : "agent"} connection is turned off. Reconnect it under Integrations, then retry.`,
+        responseExcerpt: null,
+        retryable: false,
+        durationMs: 0,
+      };
+    }
+    target = agentEventsUrl(connection);
+    headers[AGENT_TOKEN_HEADER] = connection.token;
+  }
   if (!target) {
     return { outcome: "network_error", statusCode: null, error: "No webhook URL is configured.", responseExcerpt: null, retryable: false, durationMs: 0 };
   }
@@ -160,7 +183,7 @@ async function send(row: DeliveryRow, settings: IntegrationSettings, attemptNumb
       durationMs: Date.now() - started,
     };
   }
-  if (settings.bearerToken) headers.authorization = `Bearer ${settings.bearerToken}`;
+  if (row.destination === "external" && settings.bearerToken) headers.authorization = `Bearer ${settings.bearerToken}`;
   try {
     const response = await postWebhook(target, headers, rawBody, {
       timeoutMs: config.webhookTimeoutMs,
@@ -196,8 +219,13 @@ async function send(row: DeliveryRow, settings: IntegrationSettings, attemptNumb
   }
 }
 
+function agentLabel(row: DeliveryRow) {
+  return isOneOf(AGENT_IDS, row.agent_id) ? AGENT_LABELS[row.agent_id] : "Agent";
+}
+
 function destinationLabel(row: DeliveryRow) {
   if (row.destination === "mock") return "the built-in mock receiver (simulated; not sent externally)";
+  if (row.destination === "agent") return `the ${agentLabel(row).toLowerCase()}`;
   try {
     return new URL(row.target_url ?? "").host;
   } catch {
@@ -242,9 +270,15 @@ async function attempt(row: DeliveryRow, settings: IntegrationSettings) {
   if (row.request_id && !row.is_test) {
     const where = destinationLabel(row);
     if (status === "delivered") {
+      const next =
+        row.destination !== "agent"
+          ? "Awaiting automation pickup."
+          : row.event_type === WEBHOOK_EVENT_TYPES.buildApproved
+            ? "The agent will start the build."
+            : "The agent will claim the request and write the GitHub issue.";
       await recordActivity({ query: sql }, row.request_id, SYSTEM, "webhook.delivered",
-        `Webhook delivered to ${where} on attempt ${attemptNumber}. Awaiting automation pickup.`,
-        { deliveryId: row.id, eventId: row.event_id, statusCode: result.statusCode, mock: row.destination === "mock" });
+        `${row.destination === "agent" ? "Sent" : "Webhook delivered"} to ${where} on attempt ${attemptNumber}. ${next}`,
+        { deliveryId: row.id, eventId: row.event_id, statusCode: result.statusCode, mock: row.destination === "mock", agent: row.agent_id });
     } else if (status === "pending") {
       await recordActivity({ query: sql }, row.request_id, SYSTEM, "webhook.attempt_failed",
         `Webhook attempt ${attemptNumber} of ${row.max_attempts} failed; retry scheduled.`,
@@ -261,8 +295,7 @@ async function attempt(row: DeliveryRow, settings: IntegrationSettings) {
 /** Sends one specific delivery now if it is due (used right after queueing and for manual retry). */
 export async function deliverNow(id: string) {
   const settings = await getSettings();
-  if (!settings.enabled) return null;
-  const [row] = await claimDue(1, id);
+  const [row] = await claimDue(1, settings.enabled, id);
   if (!row) return null;
   return attempt(row, settings);
 }
@@ -270,8 +303,7 @@ export async function deliverNow(id: string) {
 /** Processes due deliveries. Safe to call concurrently from many processes (rows are claimed with SKIP LOCKED). */
 export async function dispatchDue(limit = 20) {
   const settings = await getSettings();
-  if (!settings.enabled) return { processed: 0, delivered: 0, failed: 0, rescheduled: 0, paused: true };
-  const rows = await claimDue(limit);
+  const rows = await claimDue(limit, settings.enabled);
   let delivered = 0;
   let failed = 0;
   let rescheduled = 0;
@@ -281,7 +313,7 @@ export async function dispatchDue(limit = 20) {
     else if (result.status === "failed") failed++;
     else rescheduled++;
   }
-  return { processed: rows.length, delivered, failed, rescheduled, paused: false };
+  return { processed: rows.length, delivered, failed, rescheduled, paused: !settings.enabled };
 }
 
 export async function retryDelivery(id: string, actor: ActorRef) {
@@ -290,7 +322,9 @@ export async function retryDelivery(id: string, actor: ActorRef) {
   if (row.status === "delivered") throw conflict("already_delivered", "This delivery already succeeded.");
   if (row.status === "sending") throw conflict("in_flight", "This delivery is being sent right now.");
   const settings = await getSettings();
-  if (!settings.enabled) throw new ApiError(409, "integration_disabled", "Enable the webhook connection before retrying.");
+  if (!settings.enabled && row.destination !== "agent") {
+    throw new ApiError(409, "integration_disabled", "Enable the webhook connection before retrying.");
+  }
   await sql(
     `update webhook_deliveries set status = 'pending', next_attempt_at = now(),
        max_attempts = greatest(max_attempts, attempt_count + $2), updated_at = now()
@@ -309,7 +343,8 @@ export interface DeliveryView {
   eventId: string;
   eventType: string;
   requestId: string | null;
-  destination: "mock" | "external";
+  destination: "mock" | "external" | "agent";
+  agentId: string | null;
   target: string | null;
   status: DeliveryStatus;
   attemptCount: number;
@@ -342,7 +377,13 @@ function toView(row: DeliveryRow): DeliveryView {
     eventType: row.event_type,
     requestId: row.request_id,
     destination: row.destination,
-    target: row.destination === "mock" ? "Built-in mock receiver" : sanitizeUrl(row.target_url),
+    agentId: row.agent_id,
+    target:
+      row.destination === "mock"
+        ? "Built-in mock receiver"
+        : row.destination === "agent"
+          ? `${agentLabel(row)} · ${sanitizeUrl(row.target_url)}`
+          : sanitizeUrl(row.target_url),
     status: row.status,
     attemptCount: row.attempt_count,
     maxAttempts: row.max_attempts,
@@ -399,7 +440,7 @@ export async function deliveryStats() {
   const [row] = await sql<{ pending: number; failed: number; delivered: number; mock_delivered: number; total: number }>(
     `select count(*) filter (where status in ('pending','sending'))::int as pending,
             count(*) filter (where status = 'failed')::int as failed,
-            count(*) filter (where status = 'delivered' and destination = 'external')::int as delivered,
+            count(*) filter (where status = 'delivered' and destination in ('external', 'agent'))::int as delivered,
             count(*) filter (where status = 'delivered' and destination = 'mock')::int as mock_delivered,
             count(*)::int as total
      from webhook_deliveries`,

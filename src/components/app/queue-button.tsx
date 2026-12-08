@@ -23,7 +23,7 @@ export function QueueButton({
 }: {
   requestId: string;
   mode: "queue" | "requeue" | "active";
-  destination: "mock" | "external";
+  destination: "mock" | "external" | "agent";
   size?: "default" | "sm";
   className?: string;
 }) {
@@ -45,16 +45,18 @@ export function QueueButton({
       } else if (result.delivery.status === "delivered") {
         toast.success(`Queued revision ${result.job.revision} for automation`, {
           description:
-            destination === "mock"
-              ? "Event accepted by the built-in mock receiver (simulated; not sent externally). Awaiting automation pickup."
-              : `Webhook delivered (HTTP ${result.delivery.statusCode}). Delivery confirms receipt only, not processing.`,
+            destination === "agent"
+              ? "Sent to the intake agent. It claims the request and files the GitHub issue."
+              : destination === "mock"
+                ? "Event accepted by the built-in mock receiver (simulated; not sent externally). Awaiting automation pickup."
+                : `Webhook delivered (HTTP ${result.delivery.statusCode}). Delivery confirms receipt only, not processing.`,
         });
       } else if (result.delivery.status === "pending") {
-        toast.warning(`Queued revision ${result.job.revision}; webhook attempt failed`, {
+        toast.warning(`Queued revision ${result.job.revision}; ${destination === "agent" ? "the intake agent did not answer" : "webhook attempt failed"}`, {
           description: `${result.delivery.error ?? "The receiver did not accept the event."} A retry is scheduled automatically.`,
         });
       } else {
-        toast.error(`Queued revision ${result.job.revision}; webhook delivery failed`, {
+        toast.error(`Queued revision ${result.job.revision}; ${destination === "agent" ? "the intake agent could not be reached" : "webhook delivery failed"}`, {
           description: `${result.delivery.error ?? "The receiver rejected the event."} Retry from Integrations. The request remains discoverable via the API.`,
         });
       }

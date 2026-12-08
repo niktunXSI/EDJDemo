@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import { WEBHOOK_EVENT_TYPES, type JobStatus } from "@/lib/domain";
+import { getAgentConnection } from "./agents";
 import { config } from "./config";
 import { sql, withTransaction, type Queryable } from "./db";
 import { ApiError, conflict, notFound } from "./http";
@@ -95,7 +96,9 @@ export interface QueueOutcome {
   created: boolean;
   deliveryId: string | null;
   delivery: Awaited<ReturnType<typeof deliverNow>> | null;
+  /** True when the queued event is sent somewhere: the intake agent or the webhook. */
   webhookEnabled: boolean;
+  destination: "agent" | "mock" | "external" | null;
 }
 
 /**
@@ -161,6 +164,7 @@ export async function queueRequest(
     );
 
     const settings = await getSettings(tx);
+    const intake = await getAgentConnection("intake", tx);
     await recordActivity(
       tx,
       id,
@@ -169,11 +173,17 @@ export async function queueRequest(
       options.reason === "auto"
         ? `Automatically queued for automation on submission (revision ${revision})`
         : `Queued for automation (revision ${revision})`,
-      { jobId, eventId, correlationId, revision, webhook: settings.enabled ? settings.destination : "disabled" },
+      {
+        jobId,
+        eventId,
+        correlationId,
+        revision,
+        webhook: intake.enabled ? "intake agent" : settings.enabled ? settings.destination : "disabled",
+      },
     );
 
     let deliveryId: string | null = null;
-    if (settings.enabled) {
+    if (intake.enabled || settings.enabled) {
       const request = await getRequest(id, tx);
       const payload = buildQueuedEvent({
         request: request!,
@@ -191,19 +201,21 @@ export async function queueRequest(
         jobId,
         payload,
         settings,
+        agent: intake.enabled ? intake : undefined,
       });
     }
     return { job, created: true, deliveryId };
   });
 
-  const settings = await getSettings();
+  const [settings, intake] = await Promise.all([getSettings(), getAgentConnection("intake")]);
   const delivery = result.deliveryId ? await deliverNow(result.deliveryId).catch(() => null) : null;
   return {
     job: toJobView(result.job),
     created: result.created,
     deliveryId: result.deliveryId,
     delivery,
-    webhookEnabled: settings.enabled,
+    webhookEnabled: intake.enabled || settings.enabled,
+    destination: intake.enabled ? "agent" : settings.enabled ? settings.destination : null,
   };
 }
 

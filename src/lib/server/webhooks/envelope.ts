@@ -120,6 +120,45 @@ export function buildQueuedEvent(options: {
   };
 }
 
+export function buildBuildApprovedEvent(options: {
+  request: RequestDetail;
+  eventId: string;
+  approvedBy: { name: string; role: string };
+  baseUrl: string;
+  environment: string;
+  occurredAt?: Date;
+}) {
+  const { request, baseUrl } = options;
+  const occurredAt = options.occurredAt ?? new Date();
+  const apiBase = `${baseUrl}/api/v1/requests/${request.id}`;
+  const issueNumber = request.externalIssue?.key.match(/#(\d+)$/)?.[1];
+  return {
+    id: options.eventId,
+    type: WEBHOOK_EVENT_TYPES.buildApproved,
+    schemaVersion: WEBHOOK_SCHEMA_VERSION,
+    occurredAt: occurredAt.toISOString(),
+    source: EVENT_SOURCE,
+    environment: options.environment,
+    correlationId: newCorrelationId(),
+    data: {
+      requestId: request.id,
+      revision: request.revision,
+      title: request.title,
+      issue: request.externalIssue
+        ? { key: request.externalIssue.key, url: request.externalIssue.url, number: issueNumber ? Number(issueNumber) : null }
+        : null,
+      approvedBy: options.approvedBy,
+      source: request.source,
+      links: {
+        detailUrl: `${baseUrl}/requests/${request.id}`,
+        apiUrl: apiBase,
+        buildStatusUrl: `${apiBase}/build-status`,
+      },
+      instructions: "Implement the GitHub issue, then report progress through the build-status endpoint of the Agent API.",
+    },
+  };
+}
+
 export function buildTestEvent(options: { eventId: string; baseUrl: string; environment: string; actor: string }) {
   return {
     id: options.eventId,

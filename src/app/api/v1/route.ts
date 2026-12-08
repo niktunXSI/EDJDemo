@@ -12,6 +12,7 @@ export const GET = route(async (request: Request) => {
     documentation: `${baseUrlFrom(request, config.appBaseUrl)}/integrations?tab=api`,
     endpoints: {
       listRequests: `GET ${base}/requests?automationStatus=queued&page=1&pageSize=25`,
+      createRequest: `POST ${base}/requests`,
       getRequest: `GET ${base}/requests/{id}`,
       getActivity: `GET ${base}/requests/{id}/activity`,
       claimRequest: `POST ${base}/requests/{id}/claim`,
@@ -19,6 +20,7 @@ export const GET = route(async (request: Request) => {
       updateAutomationStatus: `POST ${base}/requests/{id}/automation-status`,
       attachExternalReference: `PUT ${base}/requests/{id}/external-reference`,
       recordResult: `POST ${base}/requests/{id}/result`,
+      reportBuildStatus: `POST ${base}/requests/{id}/build-status`,
       dispatchDeliveries: `POST ${base}/webhooks/dispatch`,
     },
   });

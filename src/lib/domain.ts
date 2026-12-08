@@ -77,12 +77,47 @@ export const PRODUCT_AREA_LABELS: Record<ProductArea, string> = {
 
 export const SEGMENTS = ["Emerging", "Established", "Preferred", "Private Client"] as const;
 
+export const BUILD_STATUSES = ["not_started", "approved", "building", "in_review", "merged", "released", "failed"] as const;
+export type BuildStatus = (typeof BUILD_STATUSES)[number];
+
+export const BUILD_LABELS: Record<BuildStatus, string> = {
+  not_started: "Not approved",
+  approved: "Approved for build",
+  building: "Building",
+  in_review: "Pull request open",
+  merged: "Merged",
+  released: "Released",
+  failed: "Build failed",
+};
+
+/** Build statuses the build agent reports back after a product manager approves a request. */
+export const REPORTED_BUILD_STATUSES = ["building", "in_review", "merged", "released", "failed"] as const;
+export type ReportedBuildStatus = (typeof REPORTED_BUILD_STATUSES)[number];
+
+export const AGENT_IDS = ["intake", "build"] as const;
+export type AgentId = (typeof AGENT_IDS)[number];
+
+export const AGENT_LABELS: Record<AgentId, string> = {
+  intake: "Intake agent",
+  build: "Build agent",
+};
+
+export const SOURCE_SYSTEM_LABELS: Record<string, string> = {
+  client_portal: "Client portal",
+};
+
 export const WEBHOOK_EVENT_TYPES = {
   requestQueued: "feedback.request.queued",
+  buildApproved: "feedback.request.build_approved",
   test: "integration.test",
 } as const;
 
 export const WEBHOOK_SCHEMA_VERSION = "1.0";
+
+/** Personas whose role may approve a request for implementation. */
+export function canApproveBuild(role: string) {
+  return /product (manager|owner)/i.test(role);
+}
 
 export const DELIVERY_STATUSES = ["pending", "sending", "delivered", "failed"] as const;
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];

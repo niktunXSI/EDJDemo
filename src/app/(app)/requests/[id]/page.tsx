@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ArrowUpRight, Building2, ExternalLink, Info, Mail, UsersRound } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Building2, ExternalLink, GitPullRequest, Info, Mail, UsersRound } from "lucide-react";
+import { ApproveBuildButton } from "@/components/app/approve-build-button";
 import { ActivityFeed } from "@/components/app/activity-feed";
 import { AutoDispatch } from "@/components/app/auto-dispatch";
 import {
   AutomationBadge,
+  BuildBadge,
   DeliveryStatusBadge,
   JobStatusText,
   MockTag,
   PriorityIndicator,
   SampleTag,
+  SourceTag,
   StatusBadge,
 } from "@/components/app/badges";
 import { EditRequestSheet } from "@/components/app/edit-request-sheet";
@@ -17,7 +20,8 @@ import { NoteComposer } from "@/components/app/note-composer";
 import { FieldRow, PageHeader, Panel } from "@/components/app/page-header";
 import { QueueButton } from "@/components/app/queue-button";
 import { RequestControls } from "@/components/app/request-controls";
-import { CHANNEL_LABELS, PRODUCT_AREA_LABELS, TYPE_LABELS } from "@/lib/domain";
+import { canApproveBuild, CHANNEL_LABELS, PRODUCT_AREA_LABELS, TYPE_LABELS, type BuildStatus } from "@/lib/domain";
+import { getAgentConnection } from "@/lib/server/agents";
 import { formatDate, formatDateTime, formatRelative, tenureLabel } from "@/lib/format";
 import { listJobs } from "@/lib/server/automation";
 import { formOptions } from "@/lib/server/directory";
@@ -51,7 +55,7 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
   if (!request) notFound();
   const now = new Date();
 
-  const [notes, activity, jobs, deliveries, options, settings, session, siblings] = await Promise.all([
+  const [notes, activity, jobs, deliveries, options, settings, session, siblings, intake, buildAgent] = await Promise.all([
     getNotes(request.id),
     getActivity(request.id),
     listJobs(request.id),
@@ -62,7 +66,19 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
     request.client
       ? sql<{ count: number }>("select count(*)::int as count from requests where client_id = $1 and id <> $2", [request.client.id, request.id])
       : Promise.resolve([{ count: 0 }]),
+    getAgentConnection("intake"),
+    getAgentConnection("build"),
   ]);
+  const queueDestination = intake.enabled ? "agent" : settings.destination;
+  const hasIssue = Boolean(request.externalIssue && !request.externalIssue.isSample && request.externalIssue.system === "github");
+  const activeBuild = (["approved", "building", "in_review", "merged"] as BuildStatus[]).includes(request.build.status);
+  const approveDisabledReason = !hasIssue
+    ? "Available once the intake agent files the GitHub issue for this request."
+    : !canApproveBuild(session.persona.role)
+      ? `Only a product manager or product owner can approve builds. You are acting as ${session.persona.name} (${session.persona.role}).`
+      : !buildAgent.enabled
+        ? "Connect the build agent under Integrations first."
+        : null;
 
   const latestJob = jobs.find((j) => j.status !== "superseded") ?? jobs[0] ?? null;
   const activeJob = jobs.find((j) => j.status === "queued" || j.status === "processing") ?? null;
@@ -90,6 +106,7 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
             <span>{PRODUCT_AREA_LABELS[request.productArea]}</span>
             <span aria-hidden>·</span>
             <span>Revision {request.revision}</span>
+            {request.source && <SourceTag system={request.source.system} />}
             {request.isSample && <SampleTag label="Seed data" />}
           </div>
         }
@@ -116,7 +133,7 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
               }}
               options={{ clients: options.clients, advisors: options.advisors }}
             />
-            <QueueButton requestId={request.id} mode={queueMode} destination={settings.destination} />
+            <QueueButton requestId={request.id} mode={queueMode} destination={queueDestination} />
           </>
         }
       >
@@ -133,6 +150,12 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
             <span className="text-muted-foreground">Automation</span>
             <AutomationBadge status={request.automationStatus} />
           </span>
+          {request.build.status !== "not_started" && (
+            <span className="flex items-center gap-2">
+              <span className="text-muted-foreground">Build</span>
+              <BuildBadge status={request.build.status} />
+            </span>
+          )}
           {request.externalIssue && (
             <span className="flex items-center gap-2">
               <span className="text-muted-foreground">External reference</span>
@@ -310,7 +333,9 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
 
             {latestDelivery && (
               <div className="mt-3 border-t border-border/70 pt-3">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Latest webhook delivery</p>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  {latestDelivery.destination === "agent" ? "Latest agent delivery" : "Latest webhook delivery"}
+                </p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <DeliveryStatusBadge status={latestDelivery.status} mock={latestDelivery.destination === "mock"} />
                   {latestDelivery.destination === "mock" && <MockTag />}
@@ -325,14 +350,65 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
                 <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
                   {latestDelivery.destination === "mock"
                     ? "Simulated delivery to the built-in mock receiver. Nothing was sent outside this application."
-                    : "Successful delivery confirms receipt by the endpoint, not that automation has processed the request."}
+                    : latestDelivery.destination === "agent"
+                      ? `Sent to ${latestDelivery.target ?? "the agent"}. The agent reports its progress in the activity timeline.`
+                      : "Successful delivery confirms receipt by the endpoint, not that automation has processed the request."}
                 </p>
               </div>
             )}
 
             <div className="mt-4">
-              <QueueButton requestId={request.id} mode={queueMode} destination={settings.destination} size="sm" className="w-full" />
+              <QueueButton requestId={request.id} mode={queueMode} destination={queueDestination} size="sm" className="w-full" />
             </div>
+          </Panel>
+
+          <Panel id="build" title="Build" description="Implementation by the build agent after a product manager approves">
+            <div className="flex items-center justify-between">
+              <BuildBadge status={request.build.status} className="text-[13px]" />
+              {request.build.updatedAt && <span className="text-[12px] text-muted-foreground">{formatRelative(request.build.updatedAt, now)}</span>}
+            </div>
+            {request.build.summary && <p className="mt-2 text-[13px] leading-relaxed text-foreground/90">{request.build.summary}</p>}
+            {(request.build.approvedBy || request.build.prUrl || request.build.agentUrl) && (
+              <dl className="mt-3 border-t border-border/70 pt-2">
+                {request.build.approvedBy && (
+                  <FieldRow label="Approved by">
+                    {request.build.approvedBy}
+                    {request.build.approvedAt ? ` · ${formatDateTime(request.build.approvedAt)}` : ""}
+                  </FieldRow>
+                )}
+                {request.build.prUrl && (
+                  <FieldRow label="Pull request">
+                    <a href={request.build.prUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-[#1d4a37] hover:underline">
+                      <GitPullRequest className="size-3.5" /> #{request.build.prUrl.match(/\/pull\/(\d+)/)?.[1] ?? "open"} <ExternalLink className="size-3" />
+                    </a>
+                  </FieldRow>
+                )}
+                {request.build.agentUrl && (
+                  <FieldRow label="Cloud agent">
+                    <a href={request.build.agentUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-[#1d4a37] hover:underline">
+                      View run <ExternalLink className="size-3" />
+                    </a>
+                  </FieldRow>
+                )}
+              </dl>
+            )}
+            {request.build.status === "not_started" && (
+              <p className="mt-3 flex gap-2 text-[12.5px] leading-relaxed text-muted-foreground">
+                <Info className="mt-px size-3.5 shrink-0" />
+                Approving starts the build agent, which hands the GitHub issue to a Cursor Cloud Agent to implement, test, review, and open a pull request.
+              </p>
+            )}
+            {!activeBuild && request.build.status !== "released" && (
+              <div className="mt-4">
+                <ApproveBuildButton
+                  requestId={request.id}
+                  issueKey={request.externalIssue?.key ?? null}
+                  label={request.build.status === "failed" ? "Approve again" : "Approve for build"}
+                  disabledReason={approveDisabledReason}
+                  className="w-full"
+                />
+              </div>
+            )}
           </Panel>
 
           <Panel title="Client & household">

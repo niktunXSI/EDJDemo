@@ -30,6 +30,10 @@ export default defineConfig({
       AGENT_API_KEY: "",
       WEBHOOK_URL: "",
       WEBHOOK_SIGNING_SECRET: "",
+      INTAKE_AGENT_URL: "",
+      INTAKE_AGENT_TOKEN: "",
+      BUILD_AGENT_URL: "",
+      BUILD_AGENT_TOKEN: "",
     },
   },
 });

@@ -7,6 +7,7 @@ import {
   STATUS_LABELS,
   TYPE_LABELS,
   type AutomationStatus,
+  type BuildStatus,
   type Channel,
   type Priority,
   type ProductArea,
@@ -40,6 +41,8 @@ export interface RequestListItem {
   advisor: { id: string; name: string; branch: string };
   owner: { id: string; name: string } | null;
   externalIssue: { key: string; url: string | null; system: string | null; isSample: boolean } | null;
+  buildStatus: BuildStatus;
+  source: { system: string; ref: string | null } | null;
   isSample: boolean;
 }
 
@@ -52,6 +55,15 @@ export interface RequestDetail extends RequestListItem {
   expectedBenefit: string;
   automationSummary: string | null;
   automationUpdatedAt: string | null;
+  build: {
+    status: BuildStatus;
+    summary: string | null;
+    prUrl: string | null;
+    agentUrl: string | null;
+    approvedBy: string | null;
+    approvedAt: string | null;
+    updatedAt: string | null;
+  };
   clientDetail: {
     id: string;
     householdName: string;
@@ -96,6 +108,7 @@ const LIST_COLUMNS = `
   r.id, r.title, r.request_type, r.product_area, r.channel, r.priority, r.status, r.automation_status, r.revision,
   r.tags, r.submitted_at, r.updated_at, r.is_sample,
   r.external_issue_key, r.external_issue_url, r.external_issue_system, r.external_ref_is_sample,
+  r.build_status, r.source_system, r.source_ref,
   c.id as client_id, c.household_name, c.segment,
   a.id as advisor_id, a.name as advisor_name, a.branch as advisor_branch,
   o.id as owner_id, o.name as owner_name`;
@@ -136,6 +149,8 @@ function mapListRow(row: Row): RequestListItem {
           isSample: Boolean(row.external_ref_is_sample),
         }
       : null,
+    buildStatus: ((row.build_status as BuildStatus) ?? "not_started"),
+    source: row.source_system ? { system: row.source_system as string, ref: (row.source_ref as string) ?? null } : null,
   };
 }
 
@@ -212,6 +227,7 @@ export async function getRequest(id: string, q: Queryable = { query: sql }): Pro
     `select ${LIST_COLUMNS},
        r.original_feedback, r.problem_statement, r.requested_outcome, r.current_workaround, r.business_impact,
        r.expected_benefit, r.automation_summary, r.automation_updated_at,
+       r.build_summary, r.build_pr_url, r.build_agent_url, r.build_approved_by, r.build_approved_at, r.build_updated_at,
        c.primary_contact, c.city as client_city, c.state as client_state, c.region as client_region,
        c.relationship_since, c.household_members, c.preferred_channel,
        a.city as advisor_city, a.state as advisor_state, a.region as advisor_region, a.email as advisor_email,
@@ -239,6 +255,15 @@ export async function getRequest(id: string, q: Queryable = { query: sql }): Pro
     expectedBenefit: row.expected_benefit as string,
     automationSummary: (row.automation_summary as string) ?? null,
     automationUpdatedAt: isoOrNull(row.automation_updated_at),
+    build: {
+      status: base.buildStatus,
+      summary: (row.build_summary as string) ?? null,
+      prUrl: (row.build_pr_url as string) ?? null,
+      agentUrl: (row.build_agent_url as string) ?? null,
+      approvedBy: (row.build_approved_by as string) ?? null,
+      approvedAt: isoOrNull(row.build_approved_at),
+      updatedAt: isoOrNull(row.build_updated_at),
+    },
     clientDetail: base.client
       ? {
           id: base.client.id,
@@ -352,13 +377,21 @@ async function assertReferences(q: Queryable, input: { clientId?: string | null;
   }
 }
 
-export async function createRequest(input: CreateRequestInput, actor: ActorRef) {
+export interface RequestSource {
+  system: string;
+  ref: string;
+  /** Wording for the submission event, for example "the client portal's feedback agent". */
+  via: string;
+}
+
+export async function createRequest(input: CreateRequestInput, actor: ActorRef, source?: RequestSource) {
   return withTransaction(async (tx) => {
     await assertReferences(tx, input);
     const [row] = await tx.query<{ id: string }>(
       `insert into requests (id, title, request_type, client_id, advisor_id, product_area, channel, priority,
-         original_feedback, problem_statement, requested_outcome, current_workaround, business_impact, expected_benefit, tags)
-       values ('CPI-' || nextval('request_number_seq'), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         original_feedback, problem_statement, requested_outcome, current_workaround, business_impact, expected_benefit, tags,
+         source_system, source_ref)
+       values ('CPI-' || nextval('request_number_seq'), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
        returning id`,
       [
         input.title,
@@ -375,6 +408,8 @@ export async function createRequest(input: CreateRequestInput, actor: ActorRef) 
         input.businessImpact,
         input.expectedBenefit,
         input.tags,
+        source?.system ?? null,
+        source?.ref ?? null,
       ],
     );
     const [advisor] = await tx.query<{ name: string; branch: string }>("select name, branch from advisors where id = $1", [
@@ -385,8 +420,10 @@ export async function createRequest(input: CreateRequestInput, actor: ActorRef) 
       row.id,
       actor,
       "request.submitted",
-      `Submitted by ${actor.name} on behalf of ${advisor.name}, ${advisor.branch}`,
-      { priority: input.priority, productArea: input.productArea },
+      source
+        ? `Submitted by the client through ${source.via}; routed to ${advisor.name}, ${advisor.branch}`
+        : `Submitted by ${actor.name} on behalf of ${advisor.name}, ${advisor.branch}`,
+      { priority: input.priority, productArea: input.productArea, ...(source ? { source: { system: source.system, ref: source.ref } } : {}) },
     );
     return row.id;
   });

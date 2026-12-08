@@ -18,6 +18,8 @@ export interface Actor {
   type: "user";
   id: string;
   name: string;
+  /** The demo persona's job title; decides who may approve builds. */
+  role: string;
   sessionId: string;
   viewer: Viewer;
 }
@@ -111,7 +113,7 @@ export async function requireUiSession(request: Request): Promise<Actor> {
     }
   }
   const persona = await resolvePersona(jar[PERSONA_COOKIE]);
-  return { type: "user", id: persona.id, name: persona.name, sessionId, viewer };
+  return { type: "user", id: persona.id, name: persona.name, role: persona.role, sessionId, viewer };
 }
 
 /**

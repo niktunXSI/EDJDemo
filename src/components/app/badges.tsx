@@ -1,8 +1,11 @@
 import {
   AUTOMATION_LABELS,
+  BUILD_LABELS,
   PRIORITY_LABELS,
+  SOURCE_SYSTEM_LABELS,
   STATUS_LABELS,
   type AutomationStatus,
+  type BuildStatus,
   type DeliveryStatus,
   type JobStatus,
   type Priority,
@@ -54,6 +57,43 @@ export function AutomationBadge({ status, className }: { status: AutomationStatu
     <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium", AUTOMATION_TEXT[status], className)}>
       <span aria-hidden className={cn("size-2 rounded-full", AUTOMATION_DOT[status])} />
       {AUTOMATION_LABELS[status]}
+    </span>
+  );
+}
+
+const BUILD_STYLES: Record<BuildStatus, string> = {
+  not_started: "text-muted-foreground",
+  approved: "text-[#6a4c0f]",
+  building: "text-[#1f4f84]",
+  in_review: "text-[#3b347f]",
+  merged: "text-[#3b347f]",
+  released: "text-[#1f5c3b]",
+  failed: "text-[#9b1c13]",
+};
+
+const BUILD_DOT: Record<BuildStatus, string> = {
+  not_started: "bg-transparent ring-1 ring-[#9a9ea3]",
+  approved: "bg-[#b38b3d]",
+  building: "bg-[#2f6fb3] animate-pulse",
+  in_review: "bg-[#6b5fc7]",
+  merged: "bg-[#6b5fc7]",
+  released: "bg-[#2a7a4f]",
+  failed: "bg-[#b42318]",
+};
+
+export function BuildBadge({ status, className }: { status: BuildStatus; className?: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium", BUILD_STYLES[status], className)}>
+      <span aria-hidden className={cn("size-2 rounded-full", BUILD_DOT[status])} />
+      {BUILD_LABELS[status]}
+    </span>
+  );
+}
+
+export function SourceTag({ system }: { system: string }) {
+  return (
+    <span className="inline-flex items-center rounded-[4px] bg-[#e7edf4] px-1.5 py-0.5 text-[11px] font-medium text-[#2b4766] ring-1 ring-inset ring-[#cbd7e5]">
+      {SOURCE_SYSTEM_LABELS[system] ?? system}
     </span>
   );
 }

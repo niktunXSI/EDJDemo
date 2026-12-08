@@ -12,6 +12,7 @@ export async function resetDatabase() {
     `update webhook_config set enabled = true, destination = 'mock', url = null, auto_queue = false,
        include_client_identity = false, mock_failure_mode = false where id = 1`,
   );
+  await sql("update agent_connections set enabled = false, url = null, token = null, updated_by = null");
 }
 
 export async function makeDueNow() {

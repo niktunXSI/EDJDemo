@@ -19,6 +19,8 @@ export function listItemView(item: RequestListItem, baseUrl: string) {
     owner: item.owner,
     clientSegment: item.client?.segment ?? null,
     externalReference: item.externalIssue,
+    buildStatus: item.buildStatus,
+    source: item.source,
     submittedAt: item.submittedAt,
     updatedAt: item.updatedAt,
     isSample: item.isSample,
@@ -62,6 +64,8 @@ export async function detailView(request: RequestDetail, baseUrl: string, includ
     externalReference: request.externalIssue
       ? { ...request.externalIssue, note: request.externalIssue.isSample ? "Sample record from seed data; not a live issue." : undefined }
       : null,
+    build: request.build,
+    source: request.source,
     links: {
       self: api,
       detailUrl: `${baseUrl}/requests/${request.id}`,
@@ -70,6 +74,7 @@ export async function detailView(request: RequestDetail, baseUrl: string, includ
       automationStatus: `${api}/automation-status`,
       externalReference: `${api}/external-reference`,
       result: `${api}/result`,
+      buildStatus: `${api}/build-status`,
     },
   };
 }
